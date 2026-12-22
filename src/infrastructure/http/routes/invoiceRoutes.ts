@@ -2,6 +2,7 @@ import { Router } from "express";
 import { authMiddleware, optionalAuthMiddleware } from "../middlewares/authMiddleware.js";
 import { roleMiddleware } from "../middlewares/roleMiddleware.js";
 import { validateRequest } from "../middlewares/validateRequest.js";
+import { requireOnlinePaymentEnabled } from "../middlewares/paymentGatewayGuard.js";
 import { offlinePaymentSchema } from "../schemas/paymentSchema.js";
 import { container } from "../../../main/container.js";
 
@@ -47,22 +48,26 @@ router.get(
 router.post(
   "/pay-online-simulated",
   authMiddleware,
+  roleMiddleware(["SUPER_ADMIN"]),
   pakasirController.payOnlineSimulated.bind(pakasirController)
 );
 
-// Pakasir Payment Gateway Routes
+// Pakasir Payment Gateway Routes (dinonaktifkan selama ONLINE_PAYMENT_ENABLED !== "true")
 router.post(
   "/pakasir/create",
+  requireOnlinePaymentEnabled,
   pakasirController.createPakasirTransaction.bind(pakasirController)
 );
 
 router.get(
   "/pakasir/status",
+  requireOnlinePaymentEnabled,
   pakasirController.checkPakasirStatus.bind(pakasirController)
 );
 
 router.post(
   "/pakasir/webhook",
+  requireOnlinePaymentEnabled,
   pakasirController.handlePakasirWebhook.bind(pakasirController)
 );
 
@@ -75,6 +80,7 @@ router.post(
 
 router.post(
   "/pakasir/sync",
+  requireOnlinePaymentEnabled,
   authMiddleware,
   roleMiddleware(["SUPER_ADMIN", "UNIT_ADMIN", "PARENT"]),
   pakasirController.syncPakasirTransactions.bind(pakasirController)
