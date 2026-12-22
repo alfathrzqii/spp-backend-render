@@ -40,6 +40,14 @@ export class UpdateStudentUseCase {
       throw new ForbiddenError("Akses ditolak: Anda tidak memiliki otoritas untuk mengelola unit sekolah ini");
     }
 
+    if (
+      user.role === "UNIT_ADMIN" &&
+      data.schoolUnitId !== undefined &&
+      data.schoolUnitId !== user.schoolUnitId
+    ) {
+      throw new ForbiddenError("Akses ditolak: Anda tidak memiliki otoritas untuk memindahkan siswa ke unit sekolah lain");
+    }
+
     if (data.status === "CANCELED" && this.invoiceRepository) {
       await this.invoiceRepository.deletePendingByStudentId(id);
     }

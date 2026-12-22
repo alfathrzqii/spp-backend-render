@@ -76,34 +76,63 @@ export class GetStudentInvoicesUseCase {
       throw new BadRequestError("Master tarif SPP untuk angkatan siswa ini belum dikonfigurasi");
     }
 
-    // Auto-reconcile any pending Pakasir invoices for this student
-    try {
-      const pendingPakasir = await this.invoiceRepository.findPendingBatchByStudentId(student.id);
+    // Auto-reconcile any pending Pakasir invoices only when online payment gateway is enabled
+    if (process.env["ONLINE_PAYMENT_ENABLED"] === "true") {
+      try {
+        const pendingPakasir = await this.invoiceRepository.findPendingBatchByStudentId(student.id);
 
-      if (pendingPakasir.length > 0) {
-        const studentBatchMap = new Map<string, typeof pendingPakasir>();
-        for (const inv of pendingPakasir) {
-          const rawId = inv.midtransOrderId || "";
-          const baseId = rawId.replace(/-\d+$/, "");
-          if (!studentBatchMap.has(baseId)) studentBatchMap.set(baseId, []);
-          studentBatchMap.get(baseId)!.push(inv);
-        }
+        if (pendingPakasir.length > 0) {
+          const studentBatchMap = new Map<string, typeof pendingPakasir>();
+          for (const inv of pendingPakasir) {
+            const rawId = inv.midtransOrderId || "";
+            const baseId = rawId.replace(/-\d+$/, "");
+            if (!studentBatchMap.has(baseId)) studentBatchMap.set(baseId, []);
+            studentBatchMap.get(baseId)!.push(inv);
+          }
 
-        for (const [baseOrderId, invs] of studentBatchMap.entries()) {
-          const totalAmount = invs.reduce((sum, inv) => sum + inv.amount, 0);
-          const checkData = await this.pakasirService.getTransactionDetail(baseOrderId, totalAmount);
-          if (checkData?.transaction?.status === "completed") {
-            await this.invoiceRepository.processPaidInvoicesOnline(invs, "Auto-Sync");
+          for (const [baseOrderId, invs] of studentBatchMap.entries()) {
+            const totalAmount = invs.reduce((sum, inv) => sum + inv.amount, 0);
+            const checkData = await this.pakasirService.getTransactionDetail(baseOrderId, totalAmount);
+            if (checkData?.transaction?.status === "completed") {
+              await this.invoiceRepository.processPaidInvoicesOnline(invs, "Auto-Sync");
+            }
           }
         }
+      } catch (autoSyncErr) {
+        this.logger.warn(
+          `Auto-sync Pakasir for student ${studentNumber} skipped: ${
+            autoSyncErr instanceof Error ? autoSyncErr.message : String(autoSyncErr)
+          }`
+        );
       }
-    } catch (autoSyncErr) {
-      this.logger.warn(
-        `Auto-sync Pakasir for student ${studentNumber} skipped: ${
-          autoSyncErr instanceof Error ? autoSyncErr.message : String(autoSyncErr)
-        }`
-      );
     }
+
+    const maskPhoneNumber = (phone: string | null | undefined): string | null => {
+      if (!phone) return null;
+      const clean = phone.trim();
+      if (clean.length <= 6) return "****";
+      return clean.slice(0, 4) + "****" + clean.slice(-2);
+    };
+
+    const maskEmail = (email: string | null | undefined): string | null => {
+      if (!email) return null;
+      const atIndex = email.indexOf("@");
+      if (atIndex <= 1) return "***" + email.slice(atIndex);
+      return email.slice(0, 2) + "***" + email.slice(atIndex);
+    };
+
+    const sanitizedStudent = user
+      ? student
+      : {
+          ...student,
+          parent: student.parent
+            ? {
+                ...student.parent,
+                phoneNumber: maskPhoneNumber(student.parent.phoneNumber),
+                email: maskEmail(student.parent.email),
+              }
+            : null,
+        };
 
     // === LOGIKA PPDB (SISWA BARU / DAFTAR ULANG) ===
     if (student.className.toUpperCase() === "PPDB") {
@@ -226,7 +255,7 @@ export class GetStudentInvoicesUseCase {
       return {
         invoices,
         allInvoices: dbInvoices,
-        student,
+        student: sanitizedStudent,
         isPpdb: true,
       };
     }
@@ -240,7 +269,7 @@ export class GetStudentInvoicesUseCase {
       return {
         invoices: [],
         allInvoices: [],
-        student,
+        student: sanitizedStudent,
         isPpdb: false,
       };
     }
@@ -522,33 +551,6 @@ export class GetStudentInvoicesUseCase {
         }
       }
     }
-
-    const maskPhoneNumber = (phone: string | null | undefined): string | null => {
-      if (!phone) return null;
-      const clean = phone.trim();
-      if (clean.length <= 6) return "****";
-      return clean.slice(0, 4) + "****" + clean.slice(-2);
-    };
-
-    const maskEmail = (email: string | null | undefined): string | null => {
-      if (!email) return null;
-      const atIndex = email.indexOf("@");
-      if (atIndex <= 1) return "***" + email.slice(atIndex);
-      return email.slice(0, 2) + "***" + email.slice(atIndex);
-    };
-
-    const sanitizedStudent = user
-      ? student
-      : {
-          ...student,
-          parent: student.parent
-            ? {
-                ...student.parent,
-                phoneNumber: maskPhoneNumber(student.parent.phoneNumber),
-                email: maskEmail(student.parent.email),
-              }
-            : null,
-        };
 
     return {
       invoices,

@@ -5,7 +5,7 @@ import type {
   StudentWithFullDetailsDTO,
 } from "../../domain/repositories/IStudentRepository.js";
 import { Student } from "../../domain/entities/Student.js";
-import { BadRequestError } from "../../domain/errors/AppError.js";
+import { BadRequestError, ForbiddenError } from "../../domain/errors/AppError.js";
 
 export class PrismaStudentRepository implements IStudentRepository {
   private prisma = prisma;
@@ -322,6 +322,25 @@ export class PrismaStudentRepository implements IStudentRepository {
     if (parentEmail !== undefined) parentUpdateData.email = parentEmail;
     if (parentPhoneNumber !== undefined) parentUpdateData.phoneNumber = parentPhoneNumber;
 
+    if (Object.keys(parentUpdateData).length > 0) {
+      const existingStudentWithParent = await this.prisma.student.findUnique({
+        where: { id },
+        select: {
+          parent: {
+            select: {
+              role: true,
+            },
+          },
+        },
+      });
+
+      if (existingStudentWithParent?.parent && existingStudentWithParent.parent.role !== "PARENT") {
+        throw new ForbiddenError(
+          "Tidak dapat mengubah kredensial akun staf/admin melalui pembaruan data siswa"
+        );
+      }
+    }
+
     const updated = await this.prisma.student.update({
       where: { id },
       data: {
@@ -403,6 +422,12 @@ export class PrismaStudentRepository implements IStudentRepository {
       let parentUser = await tx.user.findUnique({
         where: { phoneNumber: data.parentPhoneNumber },
       });
+
+      if (parentUser && parentUser.role !== "PARENT") {
+        throw new BadRequestError(
+          "Nomor HP wali sudah terdaftar pada akun staf/admin dan tidak dapat ditautkan sebagai wali murid"
+        );
+      }
 
       if (!parentUser) {
         parentUser = await tx.user.create({
