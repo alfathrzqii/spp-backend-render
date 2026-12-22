@@ -29,27 +29,24 @@ export class PayOnlineSimulatedUseCase {
   ) {}
 
   async execute(input: PayOnlineSimulatedInput) {
-    if (process.env.NODE_ENV === "production") {
-      throw new ForbiddenError("Simulasi pembayaran dinonaktifkan pada lingkungan produksi");
+    if (
+      process.env["NODE_ENV"] !== "development" ||
+      process.env["ENABLE_PAYMENT_SIMULATION"] !== "true"
+    ) {
+      throw new ForbiddenError(
+        "Simulasi pembayaran dinonaktifkan. Hanya tersedia di lingkungan development dengan ENABLE_PAYMENT_SIMULATION=true."
+      );
     }
 
     const { studentNumber, user } = input;
 
+    if (!user || user.role !== "SUPER_ADMIN") {
+      throw new ForbiddenError("Akses ditolak: Simulasi pembayaran hanya diizinkan untuk Super Admin");
+    }
+
     const student = await this.studentRepository.findByStudentNumber(studentNumber);
     if (!student) {
       throw new NotFoundError("Siswa tidak ditemukan");
-    }
-
-    if (user) {
-      if ((user.role as any) === "PARENT") {
-        if (student.parentId !== user.id) {
-          throw new ForbiddenError("Akses ditolak: Anda hanya diizinkan membayar tagihan anak Anda sendiri");
-        }
-      } else if ((user.role as any) === "UNIT_ADMIN") {
-        if (student.schoolUnitId !== user.schoolUnitId) {
-          throw new ForbiddenError("Akses ditolak: Anda hanya diizinkan memproses tagihan siswa unit sekolah Anda");
-        }
-      }
     }
 
     let invoiceItems: Array<{ month: number; year: number; invoiceType: string }> = [];
