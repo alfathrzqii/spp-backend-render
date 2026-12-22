@@ -11,7 +11,6 @@ export interface ActivityLogWithUser {
   action: string;
   description: string;
   ipAddress: string | null;
-  userAgent: string | null;
   createdAt: Date;
   user: {
     id: number;
@@ -25,8 +24,7 @@ export interface CreateActivityLogDTO {
   userId: number;
   action: string;
   description: string;
-  ipAddress?: string | null;
-  userAgent?: string | null;
+  ipAddress?: string | null | undefined;
 }
 
 export interface IActivityLogRepository {
