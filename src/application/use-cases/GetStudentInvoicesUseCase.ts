@@ -226,7 +226,7 @@ export class GetStudentInvoicesUseCase {
       return {
         invoices,
         allInvoices: dbInvoices,
-        student,
+        student: this.sanitizeStudentForCaller(student, user),
         isPpdb: true,
       };
     }
@@ -240,7 +240,7 @@ export class GetStudentInvoicesUseCase {
       return {
         invoices: [],
         allInvoices: [],
-        student,
+        student: this.sanitizeStudentForCaller(student, user),
         isPpdb: false,
       };
     }
@@ -523,6 +523,28 @@ export class GetStudentInvoicesUseCase {
       }
     }
 
+    return {
+      invoices,
+      allInvoices: dbInvoices,
+      student: this.sanitizeStudentForCaller(student, user),
+      isPpdb: false,
+    };
+  }
+
+  private sanitizeStudentForCaller<
+    T extends {
+      parent: {
+        id: number;
+        name: string;
+        email: string;
+        phoneNumber: string | null;
+      } | null;
+    }
+  >(student: T, user: GetStudentInvoicesDTO["user"]) {
+    if (user) {
+      return student;
+    }
+
     const maskPhoneNumber = (phone: string | null | undefined): string | null => {
       if (!phone) return null;
       const clean = phone.trim();
@@ -537,24 +559,15 @@ export class GetStudentInvoicesUseCase {
       return email.slice(0, 2) + "***" + email.slice(atIndex);
     };
 
-    const sanitizedStudent = user
-      ? student
-      : {
-          ...student,
-          parent: student.parent
-            ? {
-                ...student.parent,
-                phoneNumber: maskPhoneNumber(student.parent.phoneNumber),
-                email: maskEmail(student.parent.email),
-              }
-            : null,
-        };
-
     return {
-      invoices,
-      allInvoices: dbInvoices,
-      student: sanitizedStudent,
-      isPpdb: false,
+      ...student,
+      parent: student.parent
+        ? {
+            ...student.parent,
+            phoneNumber: maskPhoneNumber(student.parent.phoneNumber),
+            email: maskEmail(student.parent.email),
+          }
+        : null,
     };
   }
 }
