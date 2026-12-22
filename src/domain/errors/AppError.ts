@@ -45,3 +45,9 @@ export class ConflictError extends AppError {
   }
 }
 
+export class ServiceUnavailableError extends AppError {
+  constructor(message: string = "Layanan sedang tidak tersedia") {
+    super(message);
+  }
+}
+

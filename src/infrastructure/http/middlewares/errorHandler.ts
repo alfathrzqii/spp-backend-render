@@ -6,6 +6,7 @@ import {
   ForbiddenError,
   NotFoundError,
   ConflictError,
+  ServiceUnavailableError,
 } from "../../../domain/errors/AppError.js";
 import { logger } from "../../services/WinstonLogger.js";
 
@@ -28,6 +29,8 @@ export function errorHandler(
     statusCode = 404;
   } else if (err instanceof ConflictError) {
     statusCode = 409;
+  } else if (err instanceof ServiceUnavailableError) {
+    statusCode = 503;
   } else if (err instanceof DomainError) {
     statusCode = 400;
   } else if (err.statusCode && typeof err.statusCode === "number") {
