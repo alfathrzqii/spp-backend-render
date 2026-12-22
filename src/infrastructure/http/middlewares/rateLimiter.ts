@@ -12,6 +12,8 @@ interface ClientRecord {
   resetTime: number;
 }
 
+const MAX_TRACKED_CLIENTS = 10_000;
+
 export function createRateLimiter(options: RateLimiterOptions) {
   const {
     windowMs,
@@ -42,16 +44,27 @@ export function createRateLimiter(options: RateLimiterOptions) {
       return next();
     }
 
-    const forwarded = req.headers["x-forwarded-for"];
-    const ip =
-      (typeof forwarded === "string" ? forwarded.split(",")[0]?.trim() : null) ||
-      req.ip ||
-      "unknown-ip";
+    // Gunakan req.ip yang sudah melalui Express trust proxy (bukan X-Forwarded-For mentah yang bisa di-spoof)
+    const ip = req.ip || req.socket?.remoteAddress || "unknown-ip";
 
     const now = Date.now();
     const record = hits.get(ip);
 
     if (!record || now > record.resetTime) {
+      if (!record && hits.size >= MAX_TRACKED_CLIENTS) {
+        for (const [key, entry] of hits.entries()) {
+          if (now > entry.resetTime) {
+            hits.delete(key);
+          }
+        }
+        if (hits.size >= MAX_TRACKED_CLIENTS) {
+          const oldestKey = hits.keys().next().value;
+          if (oldestKey !== undefined) {
+            hits.delete(oldestKey);
+          }
+        }
+      }
+
       hits.set(ip, {
         count: 1,
         resetTime: now + windowMs,
@@ -93,4 +106,10 @@ export const authRateLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000, // 15 menit
   max: 10, // Maksimal 10 percobaan per IP
   message: "Terlalu banyak percobaan login. Silakan coba lagi dalam 15 menit.",
+});
+
+export const publicLookupRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000, // 15 menit
+  max: 60, // Maksimal 60 pengecekan tagihan publik per IP per 15 menit
+  message: "Terlalu banyak permintaan pengecekan tagihan. Silakan coba lagi beberapa saat lagi.",
 });
