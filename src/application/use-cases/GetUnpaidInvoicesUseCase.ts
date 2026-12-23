@@ -4,8 +4,53 @@ import type { ISppTariffRepository } from "../../domain/repositories/ISppTariffR
 import type { IExtraEquipmentTariffRepository } from "../../domain/repositories/IExtraEquipmentTariffRepository.js";
 import type { IFulldayTariffRepository } from "../../domain/repositories/IFulldayTariffRepository.js";
 import type { IUserRepository } from "../../domain/repositories/IUserRepository.js";
+import type { IReRegistrationTariffRepository } from "../../domain/repositories/IReRegistrationTariffRepository.js";
 import type { InvoiceType } from "../../domain/enums/index.js";
 import type { SppTariff } from "../../domain/entities/SppTariff.js";
+import { BadRequestError, ForbiddenError } from "../../domain/errors/AppError.js";
+
+function getWibYearMonth(now: Date = new Date()): { year: number; month: number } {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+  }).formatToParts(now);
+  const y = parts.find((p) => p.type === "year")?.value;
+  const m = parts.find((p) => p.type === "month")?.value;
+  return {
+    year: y ? Number.parseInt(y, 10) : now.getUTCFullYear(),
+    month: m ? Number.parseInt(m, 10) : now.getUTCMonth() + 1,
+  };
+}
+
+function resolveRaClassLevel(className: string): "A" | "B" {
+  const tokens = (className || "")
+    .trim()
+    .toUpperCase()
+    .split(/[\s\-_/().,]+/)
+    .filter(Boolean);
+  for (const token of tokens) {
+    if (token === "B" || /^B\d+$/.test(token)) {
+      return "B";
+    }
+  }
+  return "A";
+}
+
+function pickSplitFee(
+  newFee: number,
+  promoFee: number,
+  repeatFee: number,
+  legacyFee: number,
+  registrationStatus?: string
+): number {
+  const hasSplit = newFee > 0 || promoFee > 0 || repeatFee > 0;
+  if (!hasSplit) return legacyFee;
+  const status = (registrationStatus || "BARU").trim().toUpperCase();
+  if (status === "NAIK_KELAS") return promoFee;
+  if (status === "TINGGAL_KELAS") return repeatFee;
+  return newFee;
+}
 
 export interface GetUnpaidInvoicesDTO {
   user: {
@@ -27,13 +72,23 @@ export class GetUnpaidInvoicesUseCase {
     private sppTariffRepository: ISppTariffRepository,
     private extraEquipmentTariffRepository: IExtraEquipmentTariffRepository,
     private fulldayTariffRepository: IFulldayTariffRepository,
-    private userRepository: IUserRepository
+    private userRepository: IUserRepository,
+    private reRegistrationTariffRepository?: IReRegistrationTariffRepository
   ) {}
 
   async execute(dto: GetUnpaidInvoicesDTO) {
     const { user } = dto;
-    const year = dto.year ?? new Date().getFullYear();
-    const upToMonth = dto.upToMonth ?? new Date().getMonth() + 1;
+    const wibNow = getWibYearMonth();
+    const year = dto.year ?? wibNow.year;
+    const rawUpToMonth = dto.upToMonth ?? wibNow.month;
+
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) {
+      throw new BadRequestError("Parameter year harus berupa tahun valid (2000-2100)");
+    }
+    if (!Number.isInteger(rawUpToMonth) || rawUpToMonth < 1 || rawUpToMonth > 12) {
+      throw new BadRequestError("Parameter upToMonth harus berupa bulan valid (1-12)");
+    }
+    const upToMonth = rawUpToMonth;
 
     let filterSchoolUnitId: number | undefined;
     let filterClassName: string | undefined;
@@ -42,10 +97,16 @@ export class GetUnpaidInvoicesUseCase {
 
     if ((user.role as any) === "WALI_KELAS") {
       const dbUser = await this.userRepository.findById(user.id);
-      filterSchoolUnitId = user.schoolUnitId ?? undefined;
-      filterClassName = dbUser?.className || undefined;
+      if (!dbUser || !dbUser.className || !dbUser.schoolUnitId) {
+        throw new ForbiddenError("Akses ditolak: Akun Wali Kelas belum terikat pada unit sekolah dan kelas yang valid");
+      }
+      filterSchoolUnitId = dbUser.schoolUnitId;
+      filterClassName = dbUser.className;
     } else if ((user.role as any) === "UNIT_ADMIN") {
-      filterSchoolUnitId = user.schoolUnitId ?? undefined;
+      if (!user.schoolUnitId) {
+        throw new ForbiddenError("Akses ditolak: Akun Unit Admin belum terikat pada unit sekolah yang valid");
+      }
+      filterSchoolUnitId = user.schoolUnitId;
       if (dto.className) {
         filterClassName = dto.className.trim();
       }
@@ -114,10 +175,12 @@ export class GetUnpaidInvoicesUseCase {
 
         const baseAmount = tariff.amount;
         const discountApplied = Math.min(baseAmount, student.discountAmount);
-        const netAmount = baseAmount - discountApplied;
+        const netAmount = Math.max(0, baseAmount - discountApplied);
 
         let totalUnpaidMonths = 0;
         let totalUnpaidAmount = 0;
+        let totalPaidAmount = 0;
+        let totalGrossAmount = 0;
         const unpaidMonthsList = [];
 
         let startMonth = 1;
@@ -132,6 +195,7 @@ export class GetUnpaidInvoicesUseCase {
           if (!inv) {
             if (netAmount > 0) {
               totalUnpaidMonths++;
+              totalGrossAmount += netAmount;
               totalUnpaidAmount += netAmount;
               unpaidMonthsList.push({
                 month: m,
@@ -140,27 +204,22 @@ export class GetUnpaidInvoicesUseCase {
                 unpaidAmount: netAmount,
               });
             }
-          } else if ((inv.status as any) === "PENDING") {
-            if (netAmount > 0) {
-              totalUnpaidMonths++;
-              totalUnpaidAmount += netAmount;
-              unpaidMonthsList.push({
-                month: m,
-                status: "PENDING",
-                totalAmount: netAmount,
-                unpaidAmount: netAmount,
-              });
-            }
-          } else if ((inv.status as any) === "PARTIALLY_PAID") {
+          } else if ((inv.status as any) === "PAID" || (inv.status as any) === "VOID") {
+            continue;
+          } else {
+            // Tangani PENDING (termasuk cicilan parsial yang tetap berstatus PENDING di DB)
             const paid = inv.transactions.reduce((sum, tx) => sum + (tx.amount || 0), 0);
-            const unpaidPart = Math.max(0, inv.amount - paid);
+            const effectiveAmount = (inv.status as any) === "PENDING" ? netAmount : inv.amount;
+            const unpaidPart = Math.max(0, effectiveAmount - paid);
             if (unpaidPart > 0) {
               totalUnpaidMonths++;
+              totalGrossAmount += effectiveAmount;
+              totalPaidAmount += paid;
               totalUnpaidAmount += unpaidPart;
               unpaidMonthsList.push({
                 month: m,
-                status: "PARTIALLY_PAID",
-                totalAmount: inv.amount,
+                status: paid > 0 ? "PARTIALLY_PAID" : "PENDING",
+                totalAmount: effectiveAmount,
                 unpaidAmount: unpaidPart,
               });
             }
@@ -179,8 +238,8 @@ export class GetUnpaidInvoicesUseCase {
             parentPhoneNumber: student.parent?.phoneNumber || "-",
             parentEmail: student.parent?.email || null,
             invoiceType: "SPP",
-            totalAmount: netAmount * totalUnpaidMonths,
-            paidAmount: 0,
+            totalAmount: totalGrossAmount,
+            paidAmount: totalPaidAmount,
             unpaidAmount: totalUnpaidAmount,
             status: unpaidMonthsList.some((m) => m.status === "PARTIALLY_PAID") ? "PARTIALLY_PAID" : "PENDING",
             unpaidMonths: unpaidMonthsList,
@@ -217,6 +276,8 @@ export class GetUnpaidInvoicesUseCase {
 
         let totalUnpaidMonths = 0;
         let totalUnpaidAmount = 0;
+        let totalPaidAmount = 0;
+        let totalGrossAmount = 0;
         const unpaidMonthsList = [];
 
         let startMonth = 1;
@@ -230,6 +291,7 @@ export class GetUnpaidInvoicesUseCase {
           const inv = studentInvoiceMap.get(`${student.id}-${m}`);
           if (!inv) {
             totalUnpaidMonths++;
+            totalGrossAmount += fulldayFee;
             totalUnpaidAmount += fulldayFee;
             unpaidMonthsList.push({
               month: m,
@@ -237,25 +299,21 @@ export class GetUnpaidInvoicesUseCase {
               totalAmount: fulldayFee,
               unpaidAmount: fulldayFee,
             });
-          } else if ((inv.status as any) === "PENDING") {
-            totalUnpaidMonths++;
-            totalUnpaidAmount += fulldayFee;
-            unpaidMonthsList.push({
-              month: m,
-              status: "PENDING",
-              totalAmount: fulldayFee,
-              unpaidAmount: fulldayFee,
-            });
-          } else if ((inv.status as any) === "PARTIALLY_PAID") {
+          } else if ((inv.status as any) === "PAID" || (inv.status as any) === "VOID") {
+            continue;
+          } else {
             const paid = inv.transactions.reduce((sum, tx) => sum + (tx.amount || 0), 0);
-            const unpaidPart = Math.max(0, inv.amount - paid);
+            const effectiveAmount = (inv.status as any) === "PENDING" ? fulldayFee : inv.amount;
+            const unpaidPart = Math.max(0, effectiveAmount - paid);
             if (unpaidPart > 0) {
               totalUnpaidMonths++;
+              totalGrossAmount += effectiveAmount;
+              totalPaidAmount += paid;
               totalUnpaidAmount += unpaidPart;
               unpaidMonthsList.push({
                 month: m,
-                status: "PARTIALLY_PAID",
-                totalAmount: inv.amount,
+                status: paid > 0 ? "PARTIALLY_PAID" : "PENDING",
+                totalAmount: effectiveAmount,
                 unpaidAmount: unpaidPart,
               });
             }
@@ -274,8 +332,8 @@ export class GetUnpaidInvoicesUseCase {
             parentPhoneNumber: student.parent?.phoneNumber || "-",
             parentEmail: student.parent?.email || null,
             invoiceType: "FULLDAY",
-            totalAmount: fulldayFee * totalUnpaidMonths,
-            paidAmount: 0,
+            totalAmount: totalGrossAmount,
+            paidAmount: totalPaidAmount,
             unpaidAmount: totalUnpaidAmount,
             status: unpaidMonthsList.some((m) => m.status === "PARTIALLY_PAID") ? "PARTIALLY_PAID" : "PENDING",
             unpaidMonths: unpaidMonthsList,
@@ -285,23 +343,52 @@ export class GetUnpaidInvoicesUseCase {
         }
       }
     } else {
-      // 3. Non-Monthly (UANG_PENGEMBANGAN, EKSTRAKURIKULER, DAFTAR_ULANG, UANG_PERALATAN, SERAGAM)
-      const extraTariffs =
+      // 3. Non-Monthly (Tagihan Tahunan Juli: UANG_PENGEMBANGAN, EKSTRAKURIKULER, DAFTAR_ULANG, UANG_PERALATAN, SERAGAM)
+      // Jangan tandai tagihan tahunan bulan Juli sebagai menunggak sebelum bulan Juli pada tahun ajaran berjalan
+      if (upToMonth < 7) {
+        return {
+          invoiceType,
+          unpaidList: [],
+          summary: {
+            grandTotalUnpaidAmount: 0,
+            grandTotalUnpaidMonthsCount: 0,
+            totalStudentsCount: students.length,
+            totalStudentsUnpaidCount: 0,
+          },
+        };
+      }
+
+      const [extraTariffs, reregTariffs] = await Promise.all([
         invoiceType === "UANG_PERALATAN" || invoiceType === "EKSTRAKURIKULER"
-          ? await this.extraEquipmentTariffRepository.findAll()
-          : [];
+          ? this.extraEquipmentTariffRepository.findAll()
+          : Promise.resolve([]),
+        invoiceType === "DAFTAR_ULANG" && this.reRegistrationTariffRepository
+          ? this.reRegistrationTariffRepository.findAll()
+          : Promise.resolve([]),
+      ]);
+
       const extraMap = new Map<string, typeof extraTariffs[0]>();
       extraTariffs.forEach((et) =>
         extraMap.set(`${et.schoolUnitId}-${et.enrollmentYear}-${et.level}`, et)
       );
 
-      // Batch query non-monthly invoices for all student IDs
+      const reregMap = new Map<string, typeof reregTariffs[0]>();
+      reregTariffs.forEach((rt) =>
+        reregMap.set(`${rt.schoolUnitId}-${rt.enrollmentYear}`, rt)
+      );
+
+      // Batch query non-monthly invoices for all student IDs (group array per student-year agar tidak saling menimpa lintas bulan)
       const dbInvoices = await this.invoiceRepository.findInvoicesForUnpaidCalculation(
         studentIds,
         invoiceType
       );
-      const studentInvoiceMap = new Map<string, typeof dbInvoices[0]>();
-      dbInvoices.forEach((inv) => studentInvoiceMap.set(`${inv.studentId}-${inv.year}`, inv));
+      const studentInvoicesMap = new Map<string, typeof dbInvoices>();
+      dbInvoices.forEach((inv) => {
+        const key = `${inv.studentId}-${inv.year}`;
+        const list = studentInvoicesMap.get(key) || [];
+        list.push(inv);
+        studentInvoicesMap.set(key, list);
+      });
 
       for (const student of students) {
         const tariff = tariffMap.get(`${student.schoolUnitId}-${student.enrollmentYear}`);
@@ -316,35 +403,39 @@ export class GetUnpaidInvoicesUseCase {
           discountApplied = 0;
         } else if (invoiceType === "DAFTAR_ULANG") {
           if (year < student.enrollmentYear) continue;
-          baseAmount = tariff.reRegistrationFee || 0;
+          const reregTariff = reregMap.get(`${student.schoolUnitId}-${student.enrollmentYear}`);
+          if (reregTariff) {
+            const regStatus = (student.registrationStatus || "BARU").trim().toUpperCase();
+            baseAmount =
+              regStatus === "NAIK_KELAS"
+                ? reregTariff.promotionFee
+                : regStatus === "TINGGAL_KELAS"
+                ? reregTariff.repeatFee
+                : reregTariff.newStudentFee;
+          } else {
+            baseAmount = tariff.reRegistrationFee || 0;
+          }
           discountApplied = 0;
         } else if (invoiceType === "SERAGAM") {
           if (year < student.enrollmentYear) continue;
-          baseAmount = tariff.uniformFee || 0;
+          baseAmount = student.schoolUnitId === 3 ? 0 : tariff.uniformFee || 0;
           discountApplied = 0;
         } else if (invoiceType === "UANG_PERALATAN") {
           if (year < student.enrollmentYear) continue;
           let equipFee = 0;
           if (student.schoolUnitId === 1 || student.schoolUnitId === 2) {
-            const level =
-              student.schoolUnitId === 1
-                ? "KB"
-                : student.className.trim().toUpperCase().charAt(0) === "B"
-                ? "B"
-                : "A";
+            const level = student.schoolUnitId === 1 ? "KB" : resolveRaClassLevel(student.className);
             const extraTariff = extraMap.get(
               `${student.schoolUnitId}-${student.enrollmentYear}-${level}`
             );
             if (extraTariff) {
-              if (student.registrationStatus === "BARU") {
-                equipFee = extraTariff.equipmentFeeNew || extraTariff.equipmentFee;
-              } else if (student.registrationStatus === "NAIK_KELAS") {
-                equipFee = extraTariff.equipmentFeePromotion || extraTariff.equipmentFee;
-              } else if (student.registrationStatus === "TINGGAL_KELAS") {
-                equipFee = extraTariff.equipmentFeeRepeat || extraTariff.equipmentFee;
-              } else {
-                equipFee = extraTariff.equipmentFeeNew || extraTariff.equipmentFee;
-              }
+              equipFee = pickSplitFee(
+                extraTariff.equipmentFeeNew,
+                extraTariff.equipmentFeePromotion,
+                extraTariff.equipmentFeeRepeat,
+                extraTariff.equipmentFee,
+                student.registrationStatus
+              );
             }
           }
           baseAmount = equipFee;
@@ -353,25 +444,18 @@ export class GetUnpaidInvoicesUseCase {
           if (year < student.enrollmentYear) continue;
           let extraFee = 0;
           if (student.schoolUnitId === 1 || student.schoolUnitId === 2) {
-            const level =
-              student.schoolUnitId === 1
-                ? "KB"
-                : student.className.trim().toUpperCase().charAt(0) === "B"
-                ? "B"
-                : "A";
+            const level = student.schoolUnitId === 1 ? "KB" : resolveRaClassLevel(student.className);
             const extraTariff = extraMap.get(
               `${student.schoolUnitId}-${student.enrollmentYear}-${level}`
             );
             if (extraTariff) {
-              if (student.registrationStatus === "BARU") {
-                extraFee = extraTariff.extracurricularFeeNew || extraTariff.extracurricularFee;
-              } else if (student.registrationStatus === "NAIK_KELAS") {
-                extraFee = extraTariff.extracurricularFeePromotion || extraTariff.extracurricularFee;
-              } else if (student.registrationStatus === "TINGGAL_KELAS") {
-                extraFee = extraTariff.extracurricularFeeRepeat || extraTariff.extracurricularFee;
-              } else {
-                extraFee = extraTariff.extracurricularFeeNew || extraTariff.extracurricularFee;
-              }
+              extraFee = pickSplitFee(
+                extraTariff.extracurricularFeeNew,
+                extraTariff.extracurricularFeePromotion,
+                extraTariff.extracurricularFeeRepeat,
+                extraTariff.extracurricularFee,
+                student.registrationStatus
+              );
             }
           } else if (student.schoolUnitId === 3) {
             if (student.sdExtracurriculars && student.sdExtracurriculars.length > 0) {
@@ -393,12 +477,17 @@ export class GetUnpaidInvoicesUseCase {
             ? student.enrollmentYear
             : year;
 
-        const dbInvoice = studentInvoiceMap.get(`${student.id}-${targetYear}`);
+        const matchingInvoices = studentInvoicesMap.get(`${student.id}-${targetYear}`) || [];
 
-        let paidAmount = 0;
-        if (dbInvoice) {
-          paidAmount = dbInvoice.transactions.reduce((sum, tx) => sum + (tx.amount || 0), 0);
+        // Kecualikan jika sudah ada invoice berstatus PAID atau VOID
+        if (matchingInvoices.some((inv) => (inv.status as any) === "PAID" || (inv.status as any) === "VOID")) {
+          continue;
         }
+
+        const paidAmount = matchingInvoices.reduce(
+          (total, inv) => total + inv.transactions.reduce((sum, tx) => sum + (tx.amount || 0), 0),
+          0
+        );
 
         const unpaidAmount = Math.max(0, netAmount - paidAmount);
         if (unpaidAmount > 0) {

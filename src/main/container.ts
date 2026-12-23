@@ -175,7 +175,8 @@ export class Container {
     this.sppTariffRepository,
     this.extraEquipmentTariffRepository,
     this.fulldayTariffRepository,
-    this.userRepository
+    this.userRepository,
+    this.reRegistrationTariffRepository
   );
   public readonly getClassRecapUseCase = new GetClassRecapUseCase(
     this.studentRepository,

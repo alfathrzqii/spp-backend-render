@@ -3,6 +3,21 @@ import type { ISchoolUnitRepository } from "../../domain/repositories/ISchoolUni
 import type { ISppTariffRepository } from "../../domain/repositories/ISppTariffRepository.js";
 import type { IInvoiceRepository } from "../../domain/repositories/IInvoiceRepository.js";
 import type { IUserRepository } from "../../domain/repositories/IUserRepository.js";
+import { BadRequestError, ForbiddenError } from "../../domain/errors/AppError.js";
+
+function getWibYearMonth(now: Date = new Date()): { year: number; month: number } {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+  }).formatToParts(now);
+  const y = parts.find((p) => p.type === "year")?.value;
+  const m = parts.find((p) => p.type === "month")?.value;
+  return {
+    year: y ? Number.parseInt(y, 10) : now.getUTCFullYear(),
+    month: m ? Number.parseInt(m, 10) : now.getUTCMonth() + 1,
+  };
+}
 
 export interface GetClassRecapDTO {
   user: {
@@ -27,18 +42,33 @@ export class GetClassRecapUseCase {
 
   async execute(dto: GetClassRecapDTO) {
     const { user } = dto;
-    const year = dto.year ?? new Date().getFullYear();
-    const upToMonth = dto.upToMonth ?? new Date().getMonth() + 1;
+    const wibNow = getWibYearMonth();
+    const year = dto.year ?? wibNow.year;
+    const rawUpToMonth = dto.upToMonth ?? wibNow.month;
+
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) {
+      throw new BadRequestError("Parameter year harus berupa tahun valid (2000-2100)");
+    }
+    if (!Number.isInteger(rawUpToMonth) || rawUpToMonth < 1 || rawUpToMonth > 12) {
+      throw new BadRequestError("Parameter upToMonth harus berupa bulan valid (1-12)");
+    }
+    const upToMonth = rawUpToMonth;
 
     let targetSchoolUnitId: number | undefined;
     let targetClassName: string | undefined;
 
     if ((user.role as any) === "WALI_KELAS") {
       const dbUser = await this.userRepository.findById(user.id);
-      targetSchoolUnitId = user.schoolUnitId ?? undefined;
-      targetClassName = dbUser?.className || undefined;
+      if (!dbUser || !dbUser.className || !dbUser.schoolUnitId) {
+        throw new ForbiddenError("Akses ditolak: Akun Wali Kelas belum terikat pada unit sekolah dan kelas yang valid");
+      }
+      targetSchoolUnitId = dbUser.schoolUnitId;
+      targetClassName = dbUser.className;
     } else if ((user.role as any) === "UNIT_ADMIN") {
-      targetSchoolUnitId = user.schoolUnitId ?? undefined;
+      if (!user.schoolUnitId) {
+        throw new ForbiddenError("Akses ditolak: Akun Unit Admin belum terikat pada unit sekolah yang valid");
+      }
+      targetSchoolUnitId = user.schoolUnitId;
       if (dto.className) {
         targetClassName = String(dto.className);
       }
@@ -54,6 +84,8 @@ export class GetClassRecapUseCase {
     const students = await this.studentRepository.findStudentsWithDetails({
       schoolUnitId: targetSchoolUnitId,
       className: targetClassName,
+      notClassName: !dto.className ? "PPDB" : undefined,
+      status: "ACTIVE",
     });
 
     if (students.length === 0) {
@@ -110,7 +142,7 @@ export class GetClassRecapUseCase {
 
         const baseAmount = tariffAmount;
         const discountApplied = Math.min(baseAmount, student.discountAmount);
-        const netAmount = baseAmount - discountApplied;
+        const netAmount = Math.max(0, baseAmount - discountApplied);
 
         if (year < student.enrollmentYear) {
           continue;
@@ -133,14 +165,12 @@ export class GetClassRecapUseCase {
               studentUnpaidMonths++;
               studentUnpaidAmount += netAmount;
             }
-          } else if ((inv.status as any) === "PENDING") {
-            if (netAmount > 0) {
-              studentUnpaidMonths++;
-              studentUnpaidAmount += netAmount;
-            }
-          } else if ((inv.status as any) === "PARTIALLY_PAID") {
+          } else if ((inv.status as any) === "PAID" || (inv.status as any) === "VOID") {
+            continue;
+          } else {
             const paid = inv.transactions.reduce((sum, tx) => sum + (tx.amount || 0), 0);
-            const unpaidPart = Math.max(0, inv.amount - paid);
+            const effectiveAmount = (inv.status as any) === "PENDING" ? netAmount : inv.amount;
+            const unpaidPart = Math.max(0, effectiveAmount - paid);
             if (unpaidPart > 0) {
               studentUnpaidMonths++;
               studentUnpaidAmount += unpaidPart;

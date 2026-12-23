@@ -439,6 +439,7 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
   async findPendingBatchInvoices(filter?: {
     studentNumber?: string | undefined;
     schoolUnitId?: number | undefined;
+    parentId?: number | undefined;
   }): Promise<BatchInvoiceItemDTO[]> {
     const where: any = {
       status: "PENDING" as any,
@@ -448,10 +449,18 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
       },
     };
 
+    const studentWhere: any = {};
     if (filter?.studentNumber) {
-      where.student = { studentNumber: filter.studentNumber };
-    } else if (filter?.schoolUnitId) {
-      where.student = { schoolUnitId: filter.schoolUnitId };
+      studentWhere.studentNumber = filter.studentNumber;
+    }
+    if (filter?.schoolUnitId) {
+      studentWhere.schoolUnitId = filter.schoolUnitId;
+    }
+    if (filter?.parentId) {
+      studentWhere.parentId = filter.parentId;
+    }
+    if (Object.keys(studentWhere).length > 0) {
+      where.student = studentWhere;
     }
 
     const invoices = await this.prisma.invoice.findMany({

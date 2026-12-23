@@ -5,6 +5,7 @@ import type { ILogger } from "../../domain/services/ILogger.js";
 export interface SyncPakasirTransactionsInput {
   studentNumber?: string | undefined;
   schoolUnitId?: number | undefined;
+  parentId?: number | undefined;
 }
 
 export class SyncPakasirTransactionsUseCase {
@@ -18,6 +19,7 @@ export class SyncPakasirTransactionsUseCase {
     const pendingInvoices = await this.invoiceRepository.findPendingBatchInvoices({
       studentNumber: input.studentNumber,
       schoolUnitId: input.schoolUnitId,
+      parentId: input.parentId,
     });
 
     if (pendingInvoices.length === 0) {
