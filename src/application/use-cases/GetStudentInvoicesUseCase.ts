@@ -4,9 +4,16 @@ import type { IStudentRepository } from "../../domain/repositories/IStudentRepos
 import type { ISppTariffRepository } from "../../domain/repositories/ISppTariffRepository.js";
 import type { IExtraEquipmentTariffRepository } from "../../domain/repositories/IExtraEquipmentTariffRepository.js";
 import type { IFulldayTariffRepository } from "../../domain/repositories/IFulldayTariffRepository.js";
+import type { IReRegistrationTariffRepository } from "../../domain/repositories/IReRegistrationTariffRepository.js";
 import type { IUserRepository } from "../../domain/repositories/IUserRepository.js";
 import type { IPakasirService } from "../ports/IPakasirService.js";
 import type { ILogger } from "../../domain/services/ILogger.js";
+import {
+  calculateInvoiceFee,
+  getBillingStartMonth,
+  resolveExtraEquipmentLevel,
+  resolveSchoolUnitCode,
+} from "../../domain/services/FeeCalculationService.js";
 
 export interface GetStudentInvoicesDTO {
   user?: {
@@ -27,7 +34,8 @@ export class GetStudentInvoicesUseCase {
     private fulldayTariffRepository: IFulldayTariffRepository,
     private userRepository: IUserRepository,
     private pakasirService: IPakasirService,
-    private logger: ILogger
+    private logger: ILogger,
+    private reRegistrationTariffRepository?: IReRegistrationTariffRepository
   ) {}
 
   async execute(dto: GetStudentInvoicesDTO) {
@@ -119,86 +127,86 @@ export class GetStudentInvoicesUseCase {
           "SPP",
           "EKSTRAKURIKULER",
           "SERAGAM",
+          "FULLDAY",
         ] as any
       );
 
-      const baseSppAmount = tariff.amount;
-      const sppDiscountApplied = Math.min(baseSppAmount, student.discountAmount);
-      const sppNetAmount = baseSppAmount - sppDiscountApplied;
+      const unitCode = resolveSchoolUnitCode(student.schoolUnitId, student.schoolUnit?.name);
+      const isSd = unitCode === "SD";
+      const extraLevel = resolveExtraEquipmentLevel(unitCode, student.className, true);
 
-      const isSd = student.schoolUnit.name.toUpperCase() === "SD" || student.schoolUnitId === 3;
+      const [reRegistrationTariff, extraEquipmentTariff, fulldayTariff] = await Promise.all([
+        this.reRegistrationTariffRepository
+          ? this.reRegistrationTariffRepository.findByUnitAndYear(
+              student.schoolUnitId,
+              student.enrollmentYear
+            )
+          : Promise.resolve(null),
+        extraLevel
+          ? this.extraEquipmentTariffRepository.findByUnitYearAndLevel(
+              student.schoolUnitId,
+              student.enrollmentYear,
+              extraLevel
+            )
+          : Promise.resolve(null),
+        student.isFullday && (unitCode === "KB" || unitCode === "RA")
+          ? this.fulldayTariffRepository.findByUnitAndYear(
+              student.schoolUnitId,
+              student.enrollmentYear
+            )
+          : Promise.resolve(null),
+      ]);
 
-      let reRegistrationFee = tariff.reRegistrationFee;
+      const studentSnapshot = {
+        schoolUnitId: student.schoolUnitId,
+        schoolUnitName: student.schoolUnit?.name,
+        className: student.className,
+        enrollmentYear: student.enrollmentYear,
+        discountAmount: student.discountAmount,
+        discountEquipment: student.discountEquipment,
+        discountExtracurricular: student.discountExtracurricular,
+        registrationStatus: student.registrationStatus,
+        isFullday: student.isFullday,
+        sdExtracurriculars: student.sdExtracurriculars,
+      };
 
-      // Fetch equipment and extracurricular fees from extra_equipment_tariffs if KB or RA
-      let equipmentFee = 0;
-      let extracurricularFee = 0;
-      if (!isSd && (student.schoolUnitId === 1 || student.schoolUnitId === 2)) {
-        const level = student.schoolUnitId === 1 ? "KB" : "A"; // default to A for entry level RA in PPDB
-        const extraTariff = await this.extraEquipmentTariffRepository.findByUnitYearAndLevel(
-          student.schoolUnitId,
-          student.enrollmentYear,
-          level
-        );
-        if (extraTariff) {
-          if (student.registrationStatus === "BARU") {
-            equipmentFee = extraTariff.equipmentFeeNew || extraTariff.equipmentFee;
-            extracurricularFee = extraTariff.extracurricularFeeNew || extraTariff.extracurricularFee;
-          } else if (student.registrationStatus === "NAIK_KELAS") {
-            equipmentFee = extraTariff.equipmentFeePromotion || extraTariff.equipmentFee;
-            extracurricularFee = extraTariff.extracurricularFeePromotion || extraTariff.extracurricularFee;
-          } else if (student.registrationStatus === "TINGGAL_KELAS") {
-            equipmentFee = extraTariff.equipmentFeeRepeat || extraTariff.equipmentFee;
-            extracurricularFee = extraTariff.extracurricularFeeRepeat || extraTariff.extracurricularFee;
-          } else {
-            equipmentFee = extraTariff.equipmentFeeNew || extraTariff.equipmentFee;
-            extracurricularFee = extraTariff.extracurricularFeeNew || extraTariff.extracurricularFee;
-          }
-        }
-      }
+      const calcPpdb = (type: string) =>
+        calculateInvoiceFee({
+          invoiceType: type,
+          student: studentSnapshot,
+          sppTariff: tariff,
+          reRegistrationTariff,
+          extraEquipmentTariff,
+          fulldayTariff,
+        });
 
-      let fulldayFee = 0;
-      if (student.isFullday && (student.schoolUnitId === 1 || student.schoolUnitId === 2)) {
-        const ft = await this.fulldayTariffRepository.findByUnitAndYear(
-          student.schoolUnitId,
-          student.enrollmentYear
-        );
-        if (ft) {
-          fulldayFee = ft.monthlyFee;
-        }
-      }
-
-      // Apply student-specific equipment and extracurricular discounts
-      const equipDiscountApplied = Math.min(equipmentFee, student.discountEquipment || 0);
-      const equipNetAmount = equipmentFee - equipDiscountApplied;
-
-      let sdExtraFee = 0;
-      if (isSd && student.sdExtracurriculars && student.sdExtracurriculars.length > 0) {
-        sdExtraFee = student.sdExtracurriculars.reduce((sum: number, e: any) => sum + (e.fee || 0), 0);
-      }
-      const sdExtraDiscount = Math.min(sdExtraFee, student.discountExtracurricular || 0);
-      const sdExtraNet = sdExtraFee - sdExtraDiscount;
-
-      const extraDiscountApplied = isSd
-        ? sdExtraDiscount
-        : Math.min(extracurricularFee, student.discountExtracurricular || 0);
-      const extraNetAmount = isSd ? sdExtraNet : extracurricularFee - extraDiscountApplied;
+      const reregCalc = calcPpdb("DAFTAR_ULANG");
+      const devCalc = calcPpdb("UANG_PENGEMBANGAN");
+      const sppCalc = calcPpdb("SPP");
+      const equipCalc = calcPpdb("UANG_PERALATAN");
+      const extraCalc = calcPpdb("EKSTRAKURIKULER");
+      const uniformCalc = calcPpdb("SERAGAM");
+      const fulldayCalc = calcPpdb("FULLDAY");
 
       const feeTypes = isSd
         ? [
-            { type: "DAFTAR_ULANG", base: reRegistrationFee, net: reRegistrationFee, month: 7 },
-            { type: "UANG_PENGEMBANGAN", base: tariff.developmentFee, net: tariff.developmentFee, month: 7 },
-            { type: "SPP", base: baseSppAmount, net: sppNetAmount, month: 7 },
-            ...(sdExtraFee > 0 ? [{ type: "EKSTRAKURIKULER", base: sdExtraFee, net: sdExtraNet, month: 7 }] : []),
+            { type: "DAFTAR_ULANG", base: reregCalc.baseAmount, net: reregCalc.netAmount, month: 7 },
+            { type: "UANG_PENGEMBANGAN", base: devCalc.baseAmount, net: devCalc.netAmount, month: 7 },
+            { type: "SPP", base: sppCalc.baseAmount, net: sppCalc.netAmount, month: 7 },
+            ...(extraCalc.baseAmount > 0
+              ? [{ type: "EKSTRAKURIKULER", base: extraCalc.baseAmount, net: extraCalc.netAmount, month: 7 }]
+              : []),
           ]
         : [
-            { type: "DAFTAR_ULANG", base: reRegistrationFee, net: reRegistrationFee, month: 7 },
-            { type: "UANG_PENGEMBANGAN", base: tariff.developmentFee, net: tariff.developmentFee, month: 7 },
-            { type: "SPP", base: baseSppAmount, net: sppNetAmount, month: 7 },
-            { type: "UANG_PERALATAN", base: equipmentFee, net: equipNetAmount, month: 7 },
-            { type: "EKSTRAKURIKULER", base: extracurricularFee, net: extraNetAmount, month: 7 },
-            { type: "SERAGAM", base: tariff.uniformFee, net: tariff.uniformFee, month: 7 },
-            ...(fulldayFee > 0 ? [{ type: "FULLDAY", base: fulldayFee, net: fulldayFee, month: 7 }] : []),
+            { type: "DAFTAR_ULANG", base: reregCalc.baseAmount, net: reregCalc.netAmount, month: 7 },
+            { type: "UANG_PENGEMBANGAN", base: devCalc.baseAmount, net: devCalc.netAmount, month: 7 },
+            { type: "SPP", base: sppCalc.baseAmount, net: sppCalc.netAmount, month: 7 },
+            { type: "UANG_PERALATAN", base: equipCalc.baseAmount, net: equipCalc.netAmount, month: 7 },
+            { type: "EKSTRAKURIKULER", base: extraCalc.baseAmount, net: extraCalc.netAmount, month: 7 },
+            { type: "SERAGAM", base: uniformCalc.baseAmount, net: uniformCalc.netAmount, month: 7 },
+            ...(fulldayCalc.baseAmount > 0
+              ? [{ type: "FULLDAY", base: fulldayCalc.baseAmount, net: fulldayCalc.netAmount, month: 7 }]
+              : []),
           ];
 
       const invoices: any[] = feeTypes.map((fee) => {
@@ -252,12 +260,7 @@ export class GetStudentInvoicesUseCase {
       year
     );
 
-    let startMonth = 1;
-    if (year === student.enrollmentYear) {
-      startMonth = 7;
-    } else if (year === 2026) {
-      startMonth = 7;
-    }
+    const startMonth = getBillingStartMonth(year, student.enrollmentYear);
 
     const invoices: any[] = Array.from({ length: 12 - startMonth + 1 }, (_, i) => {
       const month = startMonth + i;
@@ -265,16 +268,12 @@ export class GetStudentInvoicesUseCase {
         (inv) => inv.month === month && inv.invoiceType === ("SPP" as any)
       );
       if (existing) {
-        if (existing.status === "PENDING" || !existing.amount || existing.amount <= 0) {
+        // Hanya rekalkulasi tagihan PENDING (jangan menimpa tagihan PAID termasuk beasiswa 100% Rp 0,
+        // dan jangan pernah menghapus riwayat cicilan existing.transactions)
+        if (existing.status === "PENDING") {
           existing.baseAmount = baseAmount;
           existing.discountApplied = discountApplied;
           existing.amount = netAmount;
-          if (existing.status === "PENDING" && existing.transactions && existing.transactions.length > 0) {
-            const paidSum = existing.transactions.reduce((s: number, t: any) => s + (t.amount || 0), 0);
-            if (paidSum >= netAmount) {
-              existing.transactions = [];
-            }
-          }
         }
         return existing;
       }
@@ -292,235 +291,159 @@ export class GetStudentInvoicesUseCase {
       };
     });
 
-    // Append other annual/one-time fees for month 7 (active students)
-    if (startMonth === 7) {
-      const isSd = student.schoolUnitId === 3;
+    // Tagihan tahunan / sekali bayar bulan Juli (berlaku untuk setiap tahun >= enrollmentYear, tidak hanya saat startMonth === 7)
+    const unitCode = resolveSchoolUnitCode(student.schoolUnitId, student.schoolUnit?.name);
+    const isSd = unitCode === "SD";
+    const extraLevel = resolveExtraEquipmentLevel(unitCode, student.className, false);
 
-      // 1. DAFTAR_ULANG
-      const existingRereg = dbInvoices.find((inv) => inv.invoiceType === "DAFTAR_ULANG" && inv.month === 7);
-      let reRegistrationFee = tariff.reRegistrationFee;
-      if (existingRereg) {
-        if (existingRereg.status === "PENDING") {
-          existingRereg.baseAmount = reRegistrationFee;
-          existingRereg.discountApplied = 0;
-          existingRereg.amount = reRegistrationFee;
+    const [reRegistrationTariff, extraEquipmentTariff, fulldayTariff] = await Promise.all([
+      this.reRegistrationTariffRepository
+        ? this.reRegistrationTariffRepository.findByUnitAndYear(
+            student.schoolUnitId,
+            student.enrollmentYear
+          )
+        : Promise.resolve(null),
+      extraLevel
+        ? this.extraEquipmentTariffRepository.findByUnitYearAndLevel(
+            student.schoolUnitId,
+            student.enrollmentYear,
+            extraLevel
+          )
+        : Promise.resolve(null),
+      student.isFullday && (unitCode === "KB" || unitCode === "RA")
+        ? this.fulldayTariffRepository.findByUnitAndYear(
+            student.schoolUnitId,
+            student.enrollmentYear
+          )
+        : Promise.resolve(null),
+    ]);
+
+    const studentSnapshot = {
+      schoolUnitId: student.schoolUnitId,
+      schoolUnitName: student.schoolUnit?.name,
+      className: student.className,
+      enrollmentYear: student.enrollmentYear,
+      discountAmount: student.discountAmount,
+      discountEquipment: student.discountEquipment,
+      discountExtracurricular: student.discountExtracurricular,
+      registrationStatus: student.registrationStatus,
+      isFullday: student.isFullday,
+      sdExtracurriculars: student.sdExtracurriculars,
+    };
+
+    const appendAnnualFee = (
+      type: string,
+      calculated: { baseAmount: number; discountApplied: number; netAmount: number }
+    ) => {
+      const existing = dbInvoices.find((inv) => inv.invoiceType === type && inv.month === 7);
+      if (existing) {
+        if (existing.status === "PENDING") {
+          existing.baseAmount = calculated.baseAmount;
+          existing.discountApplied = calculated.discountApplied;
+          existing.amount = calculated.netAmount;
         }
-        invoices.push(existingRereg);
-      } else {
+        invoices.push(existing);
+      } else if (calculated.baseAmount > 0) {
         invoices.push({
           id: null,
           studentId: student.id,
-          invoiceType: "DAFTAR_ULANG" as any,
+          invoiceType: type as any,
           month: 7,
           year,
-          baseAmount: reRegistrationFee,
-          discountApplied: 0,
-          amount: reRegistrationFee,
+          baseAmount: calculated.baseAmount,
+          discountApplied: calculated.discountApplied,
+          amount: calculated.netAmount,
           status: "PENDING" as any,
           midtransOrderId: null,
         });
       }
+    };
 
-      // 2. UANG_PENGEMBANGAN (Only for new enrollment year)
-      if (year === student.enrollmentYear) {
-        const existingDev = dbInvoices.find((inv) => inv.invoiceType === "UANG_PENGEMBANGAN" && inv.month === 7);
-        if (existingDev) {
-          if (existingDev.status === "PENDING") {
-            existingDev.baseAmount = tariff.developmentFee;
-            existingDev.discountApplied = 0;
-            existingDev.amount = tariff.developmentFee;
-          }
-          invoices.push(existingDev);
-        } else {
-          invoices.push({
-            id: null,
-            studentId: student.id,
-            invoiceType: "UANG_PENGEMBANGAN" as any,
-            month: 7,
-            year,
-            baseAmount: tariff.developmentFee,
-            discountApplied: 0,
-            amount: tariff.developmentFee,
-            status: "PENDING" as any,
-            midtransOrderId: null,
-          });
-        }
-      }
+    // 1. DAFTAR_ULANG (berlaku setiap tahun >= enrollmentYear, termasuk 2027+)
+    appendAnnualFee(
+      "DAFTAR_ULANG",
+      calculateInvoiceFee({
+        invoiceType: "DAFTAR_ULANG",
+        student: studentSnapshot,
+        sppTariff: tariff,
+        reRegistrationTariff,
+      })
+    );
 
-      // 3. SERAGAM (Only for new enrollment year)
-      if (year === student.enrollmentYear) {
-        const existingUniform = dbInvoices.find((inv) => inv.invoiceType === "SERAGAM" && inv.month === 7);
-        if (existingUniform) {
-          if (existingUniform.status === "PENDING") {
-            existingUniform.baseAmount = tariff.uniformFee;
-            existingUniform.discountApplied = 0;
-            existingUniform.amount = tariff.uniformFee;
-          }
-          invoices.push(existingUniform);
-        } else {
-          invoices.push({
-            id: null,
-            studentId: student.id,
-            invoiceType: "SERAGAM" as any,
-            month: 7,
-            year,
-            baseAmount: tariff.uniformFee,
-            discountApplied: 0,
-            amount: tariff.uniformFee,
-            status: "PENDING" as any,
-            midtransOrderId: null,
-          });
-        }
-      }
-
-      // 4. UANG_PERALATAN (Only for KB and RA, year >= enrollmentYear)
-      if (!isSd && (student.schoolUnitId === 1 || student.schoolUnitId === 2)) {
-        const level =
-          student.schoolUnitId === 1
-            ? "KB"
-            : student.className.trim().toUpperCase().charAt(0) === "B"
-            ? "B"
-            : "A";
-        const extraTariff = await this.extraEquipmentTariffRepository.findByUnitYearAndLevel(
-          student.schoolUnitId,
-          student.enrollmentYear,
-          level
-        );
-
-        let equipmentFee = 0;
-        if (extraTariff) {
-          if (student.registrationStatus === "BARU") {
-            equipmentFee = extraTariff.equipmentFeeNew || extraTariff.equipmentFee;
-          } else if (student.registrationStatus === "NAIK_KELAS") {
-            equipmentFee = extraTariff.equipmentFeePromotion || extraTariff.equipmentFee;
-          } else if (student.registrationStatus === "TINGGAL_KELAS") {
-            equipmentFee = extraTariff.equipmentFeeRepeat || extraTariff.equipmentFee;
-          } else {
-            equipmentFee = extraTariff.equipmentFeeNew || extraTariff.equipmentFee;
-          }
-        }
-
-        const discountEquip = Math.min(equipmentFee, student.discountEquipment || 0);
-        const existingEquip = dbInvoices.find((inv) => inv.invoiceType === "UANG_PERALATAN" && inv.month === 7);
-        if (existingEquip) {
-          if (existingEquip.status === "PENDING") {
-            existingEquip.baseAmount = equipmentFee;
-            existingEquip.discountApplied = discountEquip;
-            existingEquip.amount = equipmentFee - discountEquip;
-          }
-          invoices.push(existingEquip);
-        } else {
-          invoices.push({
-            id: null,
-            studentId: student.id,
-            invoiceType: "UANG_PERALATAN" as any,
-            month: 7,
-            year,
-            baseAmount: equipmentFee,
-            discountApplied: discountEquip,
-            amount: equipmentFee - discountEquip,
-            status: "PENDING" as any,
-            midtransOrderId: null,
-          });
-        }
-      }
-
-      // 5. EKSTRAKURIKULER
-      let extraFee = 0;
-      let hasExtraBilling = false;
-
-      if (!isSd && (student.schoolUnitId === 1 || student.schoolUnitId === 2)) {
-        hasExtraBilling = true;
-        const level =
-          student.schoolUnitId === 1
-            ? "KB"
-            : student.className.trim().toUpperCase().charAt(0) === "B"
-            ? "B"
-            : "A";
-        const extraTariff = await this.extraEquipmentTariffRepository.findByUnitYearAndLevel(
-          student.schoolUnitId,
-          student.enrollmentYear,
-          level
-        );
-
-        if (extraTariff) {
-          if (student.registrationStatus === "BARU") {
-            extraFee = extraTariff.extracurricularFeeNew || extraTariff.extracurricularFee;
-          } else if (student.registrationStatus === "NAIK_KELAS") {
-            extraFee = extraTariff.extracurricularFeePromotion || extraTariff.extracurricularFee;
-          } else if (student.registrationStatus === "TINGGAL_KELAS") {
-            extraFee = extraTariff.extracurricularFeeRepeat || extraTariff.extracurricularFee;
-          } else {
-            extraFee = extraTariff.extracurricularFeeNew || extraTariff.extracurricularFee;
-          }
-        }
-      } else if (student.schoolUnitId === 3) {
-        // SD extracurriculars
-        if (student.sdExtracurriculars && student.sdExtracurriculars.length > 0) {
-          hasExtraBilling = true;
-          extraFee = student.sdExtracurriculars.reduce((sum: number, e: any) => sum + (e.fee || 0), 0);
-        }
-      }
-
-      if (hasExtraBilling) {
-        const discountExtra = Math.min(extraFee, student.discountExtracurricular || 0);
-        const existingExtra = dbInvoices.find((inv) => inv.invoiceType === "EKSTRAKURIKULER" && inv.month === 7);
-        if (existingExtra) {
-          if (existingExtra.status === "PENDING") {
-            existingExtra.baseAmount = extraFee;
-            existingExtra.discountApplied = discountExtra;
-            existingExtra.amount = extraFee - discountExtra;
-          }
-          invoices.push(existingExtra);
-        } else {
-          invoices.push({
-            id: null,
-            studentId: student.id,
-            invoiceType: "EKSTRAKURIKULER" as any,
-            month: 7,
-            year,
-            baseAmount: extraFee,
-            discountApplied: discountExtra,
-            amount: extraFee - discountExtra,
-            status: "PENDING" as any,
-            midtransOrderId: null,
-          });
-        }
-      }
+    // 2. UANG_PENGEMBANGAN (hanya tahun angkatan masuk)
+    if (year === student.enrollmentYear) {
+      appendAnnualFee(
+        "UANG_PENGEMBANGAN",
+        calculateInvoiceFee({
+          invoiceType: "UANG_PENGEMBANGAN",
+          student: studentSnapshot,
+          sppTariff: tariff,
+        })
+      );
     }
 
-    // 6. FULLDAY (Monthly for KB & RA if student.isFullday is enabled)
-    if (student.isFullday && (student.schoolUnitId === 1 || student.schoolUnitId === 2)) {
-      const fulldayTariff = await this.fulldayTariffRepository.findByUnitAndYear(
-        student.schoolUnitId,
-        student.enrollmentYear
+    // 3. SERAGAM (hanya tahun angkatan masuk & non-SD)
+    if (year === student.enrollmentYear && !isSd) {
+      appendAnnualFee(
+        "SERAGAM",
+        calculateInvoiceFee({
+          invoiceType: "SERAGAM",
+          student: studentSnapshot,
+          sppTariff: tariff,
+        })
       );
-      if (fulldayTariff && fulldayTariff.monthlyFee > 0) {
-        for (let m = startMonth; m <= 12; m++) {
-          const existingFullday = dbInvoices.find(
-            (inv) => inv.month === m && inv.invoiceType === ("FULLDAY" as any)
-          );
-          if (existingFullday) {
-            if (existingFullday.status === "PENDING") {
-              existingFullday.baseAmount = fulldayTariff.monthlyFee;
-              existingFullday.discountApplied = 0;
-              existingFullday.amount = fulldayTariff.monthlyFee;
-            }
-            invoices.push(existingFullday);
-          } else {
-            invoices.push({
-              id: null,
-              studentId: student.id,
-              invoiceType: "FULLDAY" as any,
-              month: m,
-              year,
-              baseAmount: fulldayTariff.monthlyFee,
-              discountApplied: 0,
-              amount: fulldayTariff.monthlyFee,
-              status: "PENDING" as any,
-              midtransOrderId: null,
-            });
+    }
+
+    // 4. UANG_PERALATAN (KB & RA, setiap tahun >= enrollmentYear)
+    if (unitCode === "KB" || unitCode === "RA") {
+      appendAnnualFee(
+        "UANG_PERALATAN",
+        calculateInvoiceFee({
+          invoiceType: "UANG_PERALATAN",
+          student: studentSnapshot,
+          sppTariff: tariff,
+          extraEquipmentTariff,
+        })
+      );
+    }
+
+    // 5. EKSTRAKURIKULER (KB/RA & SD, setiap tahun >= enrollmentYear)
+    appendAnnualFee(
+      "EKSTRAKURIKULER",
+      calculateInvoiceFee({
+        invoiceType: "EKSTRAKURIKULER",
+        student: studentSnapshot,
+        sppTariff: tariff,
+        extraEquipmentTariff,
+      })
+    );
+
+    // 6. FULLDAY (Bulanan untuk KB & RA jika student.isFullday aktif)
+    if (student.isFullday && (unitCode === "KB" || unitCode === "RA") && fulldayTariff && fulldayTariff.monthlyFee > 0) {
+      for (let m = startMonth; m <= 12; m++) {
+        const existingFullday = dbInvoices.find(
+          (inv) => inv.month === m && inv.invoiceType === ("FULLDAY" as any)
+        );
+        if (existingFullday) {
+          if (existingFullday.status === "PENDING") {
+            existingFullday.baseAmount = fulldayTariff.monthlyFee;
+            existingFullday.discountApplied = 0;
+            existingFullday.amount = fulldayTariff.monthlyFee;
           }
+          invoices.push(existingFullday);
+        } else {
+          invoices.push({
+            id: null,
+            studentId: student.id,
+            invoiceType: "FULLDAY" as any,
+            month: m,
+            year,
+            baseAmount: fulldayTariff.monthlyFee,
+            discountApplied: 0,
+            amount: fulldayTariff.monthlyFee,
+            status: "PENDING" as any,
+            midtransOrderId: null,
+          });
         }
       }
     }

@@ -157,7 +157,8 @@ export class Container {
     this.studentRepository,
     this.sppTariffRepository,
     this.extraEquipmentTariffRepository,
-    this.fulldayTariffRepository
+    this.fulldayTariffRepository,
+    this.reRegistrationTariffRepository
   );
   public readonly getAllInvoicesUseCase = new GetAllInvoicesUseCase(this.invoiceRepository);
   public readonly updateInvoiceStatusUseCase = new UpdateInvoiceStatusUseCase(
@@ -192,7 +193,8 @@ export class Container {
     this.fulldayTariffRepository,
     this.userRepository,
     this.pakasirService,
-    this.logger
+    this.logger,
+    this.reRegistrationTariffRepository
   );
 
   public readonly createPakasirTransactionUseCase = new CreatePakasirTransactionUseCase(
