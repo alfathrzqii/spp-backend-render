@@ -27,5 +27,6 @@ export const offlinePaymentSchema = z.object({
       }
     ),
     paymentAmount: z.number().int().min(0).optional(),
+    paymentMethod: z.enum(["CASH", "TRANSFER", "cash", "transfer", "tf_manual"]).optional(),
   }),
 });
