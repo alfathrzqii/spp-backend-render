@@ -11,7 +11,7 @@ export class PrismaTransactionRepository implements ITransactionRepository {
         type: data.type,
         categoryId: data.categoryId,
         paymentMethod: data.paymentMethod,
-        amount: data.amount,
+        amount: BigInt(Math.round(data.amount)),
         description: data.description,
         schoolUnitId: data.schoolUnitId,
         recordedById: data.recordedById,
@@ -25,7 +25,7 @@ export class PrismaTransactionRepository implements ITransactionRepository {
       created.type,
       created.categoryId,
       created.paymentMethod,
-      created.amount,
+      Number(created.amount),
       created.schoolUnitId,
       created.invoiceId,
       created.description,
@@ -80,7 +80,10 @@ export class PrismaTransactionRepository implements ITransactionRepository {
       }
     });
 
-    return transactions;
+    return transactions.map((t) => ({
+      ...t,
+      amount: Number(t.amount),
+    }));
   }
 
   async getSummary(filter?: {
@@ -124,8 +127,8 @@ export class PrismaTransactionRepository implements ITransactionRepository {
     });
 
     return {
-      totalIncome: incomeSum._sum.amount || 0,
-      totalExpense: expenseSum._sum.amount || 0,
+      totalIncome: Number(incomeSum._sum.amount || 0),
+      totalExpense: Number(expenseSum._sum.amount || 0),
     };
   }
 
@@ -140,7 +143,7 @@ export class PrismaTransactionRepository implements ITransactionRepository {
       t.type,
       t.categoryId,
       t.paymentMethod,
-      t.amount,
+      Number(t.amount),
       t.schoolUnitId,
       t.invoiceId,
       t.description,
@@ -149,9 +152,13 @@ export class PrismaTransactionRepository implements ITransactionRepository {
   }
 
   async update(id: number, data: Partial<Omit<Transaction, "id" | "date">>): Promise<Transaction> {
+    const prismaData: any = { ...data };
+    if (data.amount !== undefined) {
+      prismaData.amount = BigInt(Math.round(data.amount));
+    }
     const updated = await this.prisma.transaction.update({
       where: { id },
-      data,
+      data: prismaData,
     });
     return new Transaction(
       updated.id,
@@ -159,7 +166,7 @@ export class PrismaTransactionRepository implements ITransactionRepository {
       updated.type,
       updated.categoryId,
       updated.paymentMethod,
-      updated.amount,
+      Number(updated.amount),
       updated.schoolUnitId,
       updated.invoiceId,
       updated.description,
