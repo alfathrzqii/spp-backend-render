@@ -461,7 +461,7 @@ export class PrismaStudentRepository implements IStudentRepository {
             discountAmount: data.discountAmount,
             discountEquipment: data.discountEquipment,
             discountExtracurricular: data.discountExtracurricular,
-            registrationStatus: "NAIK_KELAS",
+            // Pertahankan registrationStatus yang sudah ada saat re-import agar tidak menimpa BARU/TINGGAL_KELAS
             parentId: parentUser.id,
           },
         });
