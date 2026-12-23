@@ -23,12 +23,19 @@ export interface GetAllInvoicesResult {
   };
 }
 
+const MAX_INVOICES_PAGE_LIMIT = 200;
+
 export class GetAllInvoicesUseCase {
   constructor(private invoiceRepository: IInvoiceRepository) {}
 
   async execute(input: GetAllInvoicesInput): Promise<GetAllInvoicesResult> {
-    const page = input.page && input.page > 0 ? input.page : 1;
-    const limit = input.limit && input.limit > 0 ? input.limit : 50;
+    const rawPage = Number(input.page);
+    const rawLimit = Number(input.limit);
+    const page = Number.isFinite(rawPage) && rawPage > 0 ? Math.floor(rawPage) : 1;
+    const limit =
+      Number.isFinite(rawLimit) && rawLimit > 0
+        ? Math.min(MAX_INVOICES_PAGE_LIMIT, Math.floor(rawLimit))
+        : 50;
     const skip = (page - 1) * limit;
 
     const { invoices, total } = await this.invoiceRepository.findAll({

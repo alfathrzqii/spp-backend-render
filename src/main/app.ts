@@ -1,10 +1,10 @@
-import express, { type Request, type Response, type NextFunction } from "express";
+import express from "express";
 import cors from "cors";
+import helmet from "helmet";
 import { corsOptions } from "../infrastructure/http/middlewares/corsConfig.js";
 import { csrfProtection } from "../infrastructure/http/middlewares/csrfProtection.js";
 import cookieParser from "cookie-parser";
 import httpLogger from "../infrastructure/http/middlewares/httpLogger.js";
-import { logger } from "../infrastructure/services/WinstonLogger.js";
 import authRoutes from "../infrastructure/http/routes/authRoutes.js";
 import sppTariffRoutes from "../infrastructure/http/routes/sppTariffRoutes.js";
 import categoryRoutes from "../infrastructure/http/routes/categoryRoutes.js";
@@ -26,6 +26,11 @@ const app = express();
 
 app.set("trust proxy", 1);
 
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: "cross-origin" },
+  })
+);
 app.use(httpLogger);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));

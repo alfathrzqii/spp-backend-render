@@ -4,6 +4,13 @@ import bcrypt from 'bcrypt';
 const prisma = new PrismaClient();
 
 async function main() {
+  if (process.env["NODE_ENV"] === "production") {
+    console.error(
+      "⛔ EKSEKUSI DIBATALKAN: Skrip prisma/seed.ts (akun demo & data dummy) dilarang dijalankan di lingkungan produksi!"
+    );
+    process.exit(1);
+  }
+
   console.log('=== Memulai Proses Seeding Database ===');
 
   // 1. Hashing Password Default untuk Akun Demo

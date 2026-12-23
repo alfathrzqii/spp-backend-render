@@ -7,6 +7,8 @@ export interface GetActivityLogsDTO {
   limit?: number | undefined;
 }
 
+const MAX_ACTIVITY_LOG_LIMIT = 100;
+
 export class GetActivityLogsUseCase {
   constructor(private activityLogRepository: IActivityLogRepository) {}
 
@@ -14,8 +16,11 @@ export class GetActivityLogsUseCase {
     const limitVal = dto.limit ?? 50;
     const pageVal = dto.page ?? 1;
 
-    const take = isNaN(limitVal) ? 50 : limitVal;
-    const page = isNaN(pageVal) ? 1 : pageVal;
+    const take =
+      Number.isFinite(limitVal) && limitVal > 0
+        ? Math.min(MAX_ACTIVITY_LOG_LIMIT, Math.floor(limitVal))
+        : 50;
+    const page = Number.isFinite(pageVal) && pageVal > 0 ? Math.floor(pageVal) : 1;
     const skip = (page - 1) * take;
 
     const { logs, total } = await this.activityLogRepository.findManyWithCount({
