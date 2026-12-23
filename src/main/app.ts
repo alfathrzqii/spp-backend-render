@@ -1,6 +1,7 @@
 import express, { type Request, type Response, type NextFunction } from "express";
 import cors from "cors";
 import { corsOptions } from "../infrastructure/http/middlewares/corsConfig.js";
+import { csrfProtection } from "../infrastructure/http/middlewares/csrfProtection.js";
 import cookieParser from "cookie-parser";
 import httpLogger from "../infrastructure/http/middlewares/httpLogger.js";
 import { logger } from "../infrastructure/services/WinstonLogger.js";
@@ -30,6 +31,7 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cors(corsOptions));
 app.use(cookieParser());
+app.use(csrfProtection);
 
 // Routes
 app.use("/health", healthRoutes);

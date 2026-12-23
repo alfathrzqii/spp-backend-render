@@ -11,7 +11,7 @@ const DEFAULT_DEV_ORIGINS = [
   "http://127.0.0.1:3001",
 ];
 
-export function getCorsOptions(): CorsOptions {
+export function getAllowedOrigins(): string[] {
   const envOrigins = process.env["CLIENT_ORIGIN"]
     ? process.env["CLIENT_ORIGIN"]
         .split(",")
@@ -19,7 +19,15 @@ export function getCorsOptions(): CorsOptions {
         .filter(Boolean)
     : [];
 
-  const allowedOrigins = [...new Set([...DEFAULT_DEV_ORIGINS, ...envOrigins])];
+  if (process.env["NODE_ENV"] === "production") {
+    return [...new Set(envOrigins)];
+  }
+
+  return [...new Set([...DEFAULT_DEV_ORIGINS, ...envOrigins])];
+}
+
+export function getCorsOptions(): CorsOptions {
+  const allowedOrigins = getAllowedOrigins();
 
   return {
     origin: (origin, callback) => {
