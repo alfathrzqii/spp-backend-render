@@ -6,8 +6,6 @@ import type { IExtraEquipmentTariffRepository } from "../../domain/repositories/
 import type { IFulldayTariffRepository } from "../../domain/repositories/IFulldayTariffRepository.js";
 import type { IReRegistrationTariffRepository } from "../../domain/repositories/IReRegistrationTariffRepository.js";
 import type { IUserRepository } from "../../domain/repositories/IUserRepository.js";
-import type { IPakasirService } from "../ports/IPakasirService.js";
-import type { ILogger } from "../../domain/services/ILogger.js";
 import {
   calculateInvoiceFee,
   getBillingStartMonth,
@@ -33,8 +31,6 @@ export class GetStudentInvoicesUseCase {
     private extraEquipmentTariffRepository: IExtraEquipmentTariffRepository,
     private fulldayTariffRepository: IFulldayTariffRepository,
     private userRepository: IUserRepository,
-    private pakasirService: IPakasirService,
-    private logger: ILogger,
     private reRegistrationTariffRepository?: IReRegistrationTariffRepository
   ) {}
 
@@ -82,37 +78,6 @@ export class GetStudentInvoicesUseCase {
 
     if (!tariff) {
       throw new BadRequestError("Master tarif SPP untuk angkatan siswa ini belum dikonfigurasi");
-    }
-
-    // Auto-reconcile any pending Pakasir invoices only when online payment gateway is enabled
-    if (process.env["ONLINE_PAYMENT_ENABLED"] === "true") {
-      try {
-        const pendingPakasir = await this.invoiceRepository.findPendingBatchByStudentId(student.id);
-
-        if (pendingPakasir.length > 0) {
-          const studentBatchMap = new Map<string, typeof pendingPakasir>();
-          for (const inv of pendingPakasir) {
-            const rawId = inv.midtransOrderId || "";
-            const baseId = rawId.replace(/-\d+$/, "");
-            if (!studentBatchMap.has(baseId)) studentBatchMap.set(baseId, []);
-            studentBatchMap.get(baseId)!.push(inv);
-          }
-
-          for (const [baseOrderId, invs] of studentBatchMap.entries()) {
-            const totalAmount = invs.reduce((sum, inv) => sum + inv.amount, 0);
-            const checkData = await this.pakasirService.getTransactionDetail(baseOrderId, totalAmount);
-            if (checkData?.transaction?.status === "completed") {
-              await this.invoiceRepository.processPaidInvoicesOnline(invs, "Auto-Sync");
-            }
-          }
-        }
-      } catch (autoSyncErr) {
-        this.logger.warn(
-          `Auto-sync Pakasir for student ${studentNumber} skipped: ${
-            autoSyncErr instanceof Error ? autoSyncErr.message : String(autoSyncErr)
-          }`
-        );
-      }
     }
 
     // === LOGIKA PPDB (SISWA BARU / DAFTAR ULANG) ===

@@ -11,11 +11,13 @@ import { PrismaFulldayTariffRepository } from "../infrastructure/database/Prisma
 import { PrismaReRegistrationTariffRepository } from "../infrastructure/database/PrismaReRegistrationTariffRepository.js";
 import { PrismaSdExtracurricularRepository } from "../infrastructure/database/PrismaSdExtracurricularRepository.js";
 import { PrismaSchoolUnitRepository } from "../infrastructure/database/PrismaSchoolUnitRepository.js";
+import { PrismaPaymentOrderRepository } from "../infrastructure/database/PrismaPaymentOrderRepository.js";
 
 // Services (Infrastructure)
 import { PasswordHasher } from "../infrastructure/services/PasswordHasher.js";
 import { TokenService } from "../infrastructure/services/TokenService.js";
 import { PakasirService } from "../infrastructure/services/PakasirService.js";
+import { DokuPaymentGateway } from "../infrastructure/services/DokuPaymentGateway.js";
 import { logger } from "../infrastructure/services/WinstonLogger.js";
 import type { ILogger } from "../domain/services/ILogger.js";
 
@@ -53,6 +55,9 @@ import { HandlePakasirWebhookUseCase } from "../application/use-cases/HandlePaka
 import { SyncPakasirTransactionsUseCase } from "../application/use-cases/SyncPakasirTransactionsUseCase.js";
 import { SimulatePakasirPaymentUseCase } from "../application/use-cases/SimulatePakasirPaymentUseCase.js";
 import { PayOnlineSimulatedUseCase } from "../application/use-cases/PayOnlineSimulatedUseCase.js";
+import { CreateOnlinePaymentUseCase } from "../application/use-cases/CreateOnlinePaymentUseCase.js";
+import { HandleDokuWebhookUseCase } from "../application/use-cases/HandleDokuWebhookUseCase.js";
+import { GetOnlinePaymentStatusUseCase } from "../application/use-cases/GetOnlinePaymentStatusUseCase.js";
 
 import { CreateTransactionUseCase } from "../application/use-cases/CreateTransactionUseCase.js";
 import { GetTransactionsUseCase } from "../application/use-cases/GetTransactionsUseCase.js";
@@ -94,6 +99,7 @@ import { StudentController } from "../infrastructure/http/controllers/StudentCon
 import { ParentController } from "../infrastructure/http/controllers/ParentController.js";
 import { InvoiceController } from "../infrastructure/http/controllers/InvoiceController.js";
 import { PakasirController } from "../infrastructure/http/controllers/PakasirController.js";
+import { PaymentGatewayController } from "../infrastructure/http/controllers/PaymentGatewayController.js";
 import { TransactionController } from "../infrastructure/http/controllers/TransactionController.js";
 import { ActivityLogController } from "../infrastructure/http/controllers/ActivityLogController.js";
 import { ExtraEquipmentTariffController } from "../infrastructure/http/controllers/ExtraEquipmentTariffController.js";
@@ -116,12 +122,14 @@ export class Container {
   public readonly reRegistrationTariffRepository = new PrismaReRegistrationTariffRepository();
   public readonly sdExtracurricularRepository = new PrismaSdExtracurricularRepository();
   public readonly schoolUnitRepository = new PrismaSchoolUnitRepository();
+  public readonly paymentOrderRepository = new PrismaPaymentOrderRepository();
 
   // Services
   public readonly logger: ILogger = logger;
   public readonly passwordHasher = new PasswordHasher();
   public readonly tokenService = new TokenService();
   public readonly pakasirService = new PakasirService();
+  public readonly paymentGateway = new DokuPaymentGateway();
 
   // Use Cases
   public readonly loginUseCase = new LoginUseCase(this.userRepository, this.passwordHasher);
@@ -193,9 +201,28 @@ export class Container {
     this.extraEquipmentTariffRepository,
     this.fulldayTariffRepository,
     this.userRepository,
-    this.pakasirService,
-    this.logger,
     this.reRegistrationTariffRepository
+  );
+
+  public readonly createOnlinePaymentUseCase = new CreateOnlinePaymentUseCase(
+    this.invoiceRepository,
+    this.studentRepository,
+    this.sppTariffRepository,
+    this.reRegistrationTariffRepository,
+    this.extraEquipmentTariffRepository,
+    this.fulldayTariffRepository,
+    this.paymentOrderRepository,
+    this.paymentGateway
+  );
+  public readonly handleDokuWebhookUseCase = new HandleDokuWebhookUseCase(
+    this.paymentGateway,
+    this.paymentOrderRepository,
+    this.logger
+  );
+  public readonly getOnlinePaymentStatusUseCase = new GetOnlinePaymentStatusUseCase(
+    this.paymentOrderRepository,
+    this.paymentGateway,
+    this.logger
   );
 
   public readonly createPakasirTransactionUseCase = new CreatePakasirTransactionUseCase(
@@ -351,6 +378,11 @@ export class Container {
     this.syncPakasirTransactionsUseCase,
     this.simulatePakasirPaymentUseCase,
     this.payOnlineSimulatedUseCase
+  );
+  public readonly paymentGatewayController = new PaymentGatewayController(
+    this.createOnlinePaymentUseCase,
+    this.handleDokuWebhookUseCase,
+    this.getOnlinePaymentStatusUseCase
   );
   public readonly transactionController = new TransactionController(
     this.createTransactionUseCase,
