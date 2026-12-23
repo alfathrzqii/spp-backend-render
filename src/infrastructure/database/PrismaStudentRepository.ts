@@ -360,45 +360,47 @@ export class PrismaStudentRepository implements IStudentRepository {
   }
 
   async delete(id: number): Promise<void> {
-    // 1. Cek apakah ada transaksi kas yang terikat dengan tagihan siswa ini
-    const transactionCount = await this.prisma.transaction.count({
-      where: {
-        invoice: {
+    await this.prisma.$transaction(async (tx) => {
+      // 1. Cek apakah ada transaksi kas yang terikat dengan tagihan siswa ini
+      const transactionCount = await tx.transaction.count({
+        where: {
+          invoice: {
+            studentId: id,
+          },
+        },
+      });
+
+      if (transactionCount > 0) {
+        throw new BadRequestError(
+          "Tidak dapat menghapus siswa yang sudah memiliki riwayat transaksi buku kas. Ubah status siswa menjadi NONAKTIF atau LULUS."
+        );
+      }
+
+      // 2. Cek apakah ada tagihan yang sudah lunas (PAID)
+      const paidInvoiceCount = await tx.invoice.count({
+        where: {
+          studentId: id,
+          status: "PAID",
+        },
+      });
+
+      if (paidInvoiceCount > 0) {
+        throw new BadRequestError(
+          "Tidak dapat menghapus siswa yang memiliki riwayat tagihan terbayar. Ubah status siswa menjadi NONAKTIF atau LULUS."
+        );
+      }
+
+      // 3. Hapus tagihan yang masih berstatus PENDING (jika siswa belum pernah membayar)
+      await tx.invoice.deleteMany({
+        where: {
           studentId: id,
         },
-      },
-    });
+      });
 
-    if (transactionCount > 0) {
-      throw new BadRequestError(
-        "Tidak dapat menghapus siswa yang sudah memiliki riwayat transaksi buku kas. Ubah status siswa menjadi NONAKTIF atau LULUS."
-      );
-    }
-
-    // 2. Cek apakah ada tagihan yang sudah lunas (PAID)
-    const paidInvoiceCount = await this.prisma.invoice.count({
-      where: {
-        studentId: id,
-        status: "PAID",
-      },
-    });
-
-    if (paidInvoiceCount > 0) {
-      throw new BadRequestError(
-        "Tidak dapat menghapus siswa yang memiliki riwayat tagihan terbayar. Ubah status siswa menjadi NONAKTIF atau LULUS."
-      );
-    }
-
-    // 3. Hapus tagihan yang masih berstatus PENDING (jika siswa belum pernah membayar)
-    await this.prisma.invoice.deleteMany({
-      where: {
-        studentId: id,
-      },
-    });
-
-    // 4. Hapus data siswa
-    await this.prisma.student.delete({
-      where: { id },
+      // 4. Hapus data siswa
+      await tx.student.delete({
+        where: { id },
+      });
     });
   }
 
