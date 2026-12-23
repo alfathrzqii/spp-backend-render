@@ -64,4 +64,37 @@ describe('GetStudentsUseCase', () => {
     expect(result).toEqual(filteredStudents);
     expect(mockStudentRepository.findAll).toHaveBeenCalledWith(filter);
   });
+
+  it('should enforce className, schoolUnitId, and ACTIVE status for WALI_KELAS regardless of query params', async () => {
+    mockStudentRepository.findAll.mockResolvedValue([mockStudents[0]]);
+
+    const result = await getStudentsUseCase.execute(
+      { schoolUnitId: 2, className: '10B', status: 'CANCELED', excludePpdb: true, search: 'John' },
+      { role: 'WALI_KELAS', schoolUnitId: 1, className: '10A' }
+    );
+
+    expect(result).toEqual([mockStudents[0]]);
+    expect(mockStudentRepository.findAll).toHaveBeenCalledWith({
+      schoolUnitId: 1,
+      className: '10A',
+      status: 'ACTIVE',
+      search: 'John',
+    });
+  });
+
+  it('should fail-closed for WALI_KELAS without assigned className or schoolUnitId', async () => {
+    await expect(
+      getStudentsUseCase.execute({}, { role: 'WALI_KELAS', schoolUnitId: 1, className: null })
+    ).rejects.toThrow('Akses ditolak');
+
+    await expect(
+      getStudentsUseCase.execute({}, { role: 'WALI_KELAS', schoolUnitId: null, className: '10A' })
+    ).rejects.toThrow('Akses ditolak');
+  });
+
+  it('should fail-closed for UNIT_ADMIN without schoolUnitId', async () => {
+    await expect(
+      getStudentsUseCase.execute({}, { role: 'UNIT_ADMIN', schoolUnitId: null })
+    ).rejects.toThrow('Akses ditolak');
+  });
 });

@@ -20,7 +20,7 @@ router.post(
 router.get(
   "/",
   authMiddleware,
-  roleMiddleware(["SUPER_ADMIN", "UNIT_ADMIN"]),
+  roleMiddleware(["SUPER_ADMIN", "UNIT_ADMIN", "WALI_KELAS"]),
   controller.getAll.bind(controller)
 );
 
