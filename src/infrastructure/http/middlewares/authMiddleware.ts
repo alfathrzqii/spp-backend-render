@@ -85,6 +85,7 @@ export const authMiddleware = async (
       email: dbUser.email,
       role: dbUser.role,
       schoolUnitId: dbUser.schoolUnitId,
+      className: dbUser.className,
     };
 
     // Sliding session dengan tetap mempertahankan sessionStartedAt agar berhenti di batas absolut 12 jam
@@ -135,6 +136,7 @@ export const optionalAuthMiddleware = async (
           email: dbUser.email,
           role: dbUser.role,
           schoolUnitId: dbUser.schoolUnitId,
+          className: dbUser.className,
         };
       }
     }

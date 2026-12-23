@@ -5,8 +5,10 @@ export interface UserProfileDTO {
   id: number;
   name: string;
   email: string;
+  phoneNumber: string | null;
   role: string;
   schoolUnitId: number | null;
+  className: string | null;
 }
 
 export class GetMeUseCase {
@@ -27,8 +29,10 @@ export class GetMeUseCase {
       id: user.id,
       name: user.name,
       email: user.email,
+      phoneNumber: user.phoneNumber,
       role: user.role,
       schoolUnitId: user.schoolUnitId,
+      className: user.className,
     };
   }
 }
