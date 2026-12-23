@@ -124,6 +124,7 @@ export interface IInvoiceRepository {
   findPendingBatchInvoices(filter?: {
     studentNumber?: string | undefined;
     schoolUnitId?: number | undefined;
+    parentId?: number | undefined;
   }): Promise<BatchInvoiceItemDTO[]>;
   upsertPendingBatchInvoices(
     studentId: number,
