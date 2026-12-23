@@ -22,24 +22,35 @@ export const roleMiddleware = (allowedRoles: Role[]) => {
       return;
     }
 
-    // 2. Logika Proteksi Cross-Unit Sekolah
+    // 2. Logika Proteksi Cross-Unit Sekolah (validasi semua sumber parameter agar tidak bisa di-bypass)
     if (user.role === "UNIT_ADMIN") {
-      const requestedUnitId =
-        req.params?.schoolUnitId ||
-        req.query?.schoolUnitId ||
-        req.body?.schoolUnitId ||
-        req.params?.unitId ||
-        req.query?.unitId ||
-        req.body?.unitId;
+      if (!user.schoolUnitId) {
+        res.status(403).json({
+          success: false,
+          message: "Akses ditolak: Akun Unit Admin tidak memiliki unit sekolah yang valid",
+        });
+        return;
+      }
 
-      if (requestedUnitId !== undefined && requestedUnitId !== null) {
-        // Pastikan perbandingannya benar (konversi ke number jika perlu)
-        if (Number(requestedUnitId) !== user.schoolUnitId) {
-          res.status(403).json({
-            success: false,
-            message: "Akses ditolak: Anda tidak memiliki otoritas untuk mengelola unit sekolah ini",
-          });
-          return;
+      const candidateUnitIds = [
+        req.params?.schoolUnitId,
+        req.query?.schoolUnitId,
+        req.body?.schoolUnitId,
+        req.params?.unitId,
+        req.query?.unitId,
+        req.body?.unitId,
+      ];
+
+      for (const candidate of candidateUnitIds) {
+        if (candidate !== undefined && candidate !== null && String(candidate).trim() !== "") {
+          const parsedUnitId = Number(candidate);
+          if (Number.isNaN(parsedUnitId) || parsedUnitId !== user.schoolUnitId) {
+            res.status(403).json({
+              success: false,
+              message: "Akses ditolak: Anda tidak memiliki otoritas untuk mengelola unit sekolah ini",
+            });
+            return;
+          }
         }
       }
     }
