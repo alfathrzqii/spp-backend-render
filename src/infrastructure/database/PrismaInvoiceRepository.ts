@@ -312,6 +312,17 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
     }
   ): Promise<Invoice> {
     return await this.prisma.$transaction(async (tx) => {
+      // Kunci baris invoice agar pembaruan status dan transaksi kas bersifat atomik
+      const lockedRows = await tx.$queryRaw<Array<{ id: number; status: string }>>`
+        SELECT id, status::text AS status
+        FROM invoices
+        WHERE id = ${id}
+        FOR UPDATE
+      `;
+      if (!lockedRows[0]) {
+        throw new BadRequestError("Tagihan tidak ditemukan");
+      }
+
       const updateData: any = { status: status as any };
       if (paymentDetails?.amount !== undefined) {
         updateData.amount = paymentDetails.amount;
@@ -333,21 +344,17 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
           where: { invoiceId: id },
         });
       } else if (status === "PAID" && paymentDetails) {
-        const existingTx = await tx.transaction.findFirst({
+        // Hitung total cicilan INCOME yang sudah dibukukan, lalu buat transaksi pelunasan HANYA sebesar selisihnya
+        // agar riwayat cicilan historis tidak berubah dan tidak muncul phantom income.
+        const paidAgg = await tx.transaction.aggregate({
           where: { invoiceId: id, type: "INCOME" as any },
+          _sum: { amount: true },
         });
+        const existingPaidSum = Number(paidAgg._sum.amount || 0);
+        const targetAmount = paymentDetails.amount ?? updated.amount;
+        const remainingToBook = Math.max(0, targetAmount - existingPaidSum);
 
-        let txAmount = paymentDetails.amount ?? updated.amount;
-
-        if (existingTx) {
-          await tx.transaction.update({
-            where: { id: existingTx.id },
-            data: {
-              amount: txAmount,
-              paymentMethod: paymentDetails.paymentMethod as any,
-            },
-          });
-        } else {
+        if (remainingToBook > 0) {
           let category = await tx.category.findFirst({
             where: {
               name: { equals: paymentDetails.categoryName, mode: "insensitive" },
@@ -370,7 +377,7 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
               type: "INCOME" as any,
               categoryId: category.id,
               paymentMethod: paymentDetails.paymentMethod as any,
-              amount: txAmount,
+              amount: remainingToBook,
               description: paymentDetails.description,
               schoolUnitId: paymentDetails.schoolUnitId,
               recordedById: paymentDetails.recordedById ?? null,
@@ -505,60 +512,91 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
     paymentMethod: PaymentMethod = "MIDTRANS" as any
   ): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
+      const categoryIdCache = new Map<string, number>();
+
       for (const invoice of invoices) {
-        if ((invoice.status as any) === "PAID") continue;
+        // Kunci baris invoice dan baca status terbaru di dalam transaksi agar webhook + polling paralel idempoten
+        const lockedRows = await tx.$queryRaw<
+          Array<{ id: number; status: string; amount: number; month: number; year: number; invoice_type: string }>
+        >`
+          SELECT id, status::text AS status, amount, month, year, invoice_type::text AS invoice_type
+          FROM invoices
+          WHERE id = ${invoice.id}
+          FOR UPDATE
+        `;
+        const fresh = lockedRows[0];
+        if (!fresh || fresh.status === "PAID" || fresh.status === "VOID") {
+          continue;
+        }
+
+        const freshWithStudent = await tx.invoice.findUnique({
+          where: { id: fresh.id },
+          include: {
+            student: {
+              select: { name: true, schoolUnitId: true },
+            },
+          },
+        });
+        if (!freshWithStudent || !freshWithStudent.student) {
+          continue;
+        }
+
+        const paidAgg = await tx.transaction.aggregate({
+          where: { invoiceId: fresh.id, type: "INCOME" as any },
+          _sum: { amount: true },
+        });
+        const existingPaidSum = Number(paidAgg._sum.amount || 0);
+        const remainingToBook = Math.max(0, fresh.amount - existingPaidSum);
 
         await tx.invoice.update({
-          where: { id: invoice.id },
+          where: { id: fresh.id },
           data: {
             status: "PAID" as any,
           },
         });
 
-        const existingTx = await tx.transaction.findFirst({
-          where: { invoiceId: invoice.id, type: "INCOME" as any },
-        });
-
-        if (!existingTx) {
+        if (remainingToBook > 0) {
           let categoryName = "SPP";
-          if (invoice.invoiceType === "UANG_PENGEMBANGAN") categoryName = "Uang Pengembangan";
-          else if (invoice.invoiceType === "DAFTAR_ULANG") categoryName = "Daftar Ulang";
-          else if (invoice.invoiceType === "UANG_PERALATAN") categoryName = "Uang Peralatan";
-          else if (invoice.invoiceType === "EKSTRAKURIKULER") categoryName = "Uang Ekstrakurikuler";
-          else if (invoice.invoiceType === "SERAGAM") categoryName = "Uang Seragam";
-          else if (invoice.invoiceType === "FULLDAY") categoryName = "Uang Fullday";
-          else if (invoice.invoiceType === "KEGIATAN") categoryName = "Uang Kegiatan";
-          else if (invoice.invoiceType === "LAINNYA") categoryName = "Lain-lain";
+          if (fresh.invoice_type === "UANG_PENGEMBANGAN") categoryName = "Uang Pengembangan";
+          else if (fresh.invoice_type === "DAFTAR_ULANG") categoryName = "Daftar Ulang";
+          else if (fresh.invoice_type === "UANG_PERALATAN") categoryName = "Uang Peralatan";
+          else if (fresh.invoice_type === "EKSTRAKURIKULER") categoryName = "Uang Ekstrakurikuler";
+          else if (fresh.invoice_type === "SERAGAM") categoryName = "Uang Seragam";
+          else if (fresh.invoice_type === "FULLDAY") categoryName = "Uang Fullday";
+          else if (fresh.invoice_type === "KEGIATAN") categoryName = "Uang Kegiatan";
+          else if (fresh.invoice_type === "LAINNYA") categoryName = "Lain-lain";
 
-          let category = await tx.category.findFirst({
-            where: {
-              name: { equals: categoryName, mode: "insensitive" },
-              type: "INCOME",
-            },
-          });
-          if (!category) {
-            category = await tx.category.create({
-              data: {
-                name: categoryName,
+          let categoryId = categoryIdCache.get(categoryName);
+          if (categoryId === undefined) {
+            let category = await tx.category.findFirst({
+              where: {
+                name: { equals: categoryName, mode: "insensitive" },
                 type: "INCOME",
-                schoolUnitId: null,
               },
             });
+            if (!category) {
+              category = await tx.category.create({
+                data: {
+                  name: categoryName,
+                  type: "INCOME",
+                  schoolUnitId: null,
+                },
+              });
+            }
+            categoryId = category.id;
+            categoryIdCache.set(categoryName, categoryId);
           }
-
-          const studentName = invoice.student?.name || "Siswa";
-          const schoolUnitId = invoice.student?.schoolUnitId || null;
 
           await tx.transaction.create({
             data: {
               type: "INCOME" as any,
-              categoryId: category.id,
+              categoryId,
               paymentMethod: paymentMethod as any,
-              amount: invoice.amount,
-              description: `Pembayaran ${categoryName} online (${source}) bulan ${invoice.month} tahun ${invoice.year} untuk siswa ${studentName}`,
-              schoolUnitId,
+              amount: remainingToBook,
+              description: `Pembayaran ${categoryName} online (${source}) bulan ${fresh.month} tahun ${fresh.year} untuk siswa ${freshWithStudent.student.name}`,
+              schoolUnitId: freshWithStudent.student.schoolUnitId,
               recordedById: null,
-              invoiceId: invoice.id,
+              invoiceId: fresh.id,
             },
           });
         }
