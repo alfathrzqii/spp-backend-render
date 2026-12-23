@@ -461,7 +461,7 @@ export class PrismaStudentRepository implements IStudentRepository {
             discountAmount: data.discountAmount,
             discountEquipment: data.discountEquipment,
             discountExtracurricular: data.discountExtracurricular,
-            registrationStatus: "NAIK_KELAS",
+            // Pertahankan registrationStatus yang sudah ada saat re-import agar tidak menimpa BARU/TINGGAL_KELAS
             parentId: parentUser.id,
           },
         });
@@ -486,6 +486,33 @@ export class PrismaStudentRepository implements IStudentRepository {
         student: this.mapToDomain(studentResult),
         createdParent,
       };
+    });
+  }
+
+  async countActiveByUnitAndYear(
+    schoolUnitId: number,
+    enrollmentYear: number,
+    options?: { isFullday?: boolean }
+  ): Promise<number> {
+    const where: any = {
+      schoolUnitId,
+      enrollmentYear,
+      status: "ACTIVE",
+    };
+    if (options?.isFullday !== undefined) {
+      where.isFullday = options.isFullday;
+    }
+    return this.prisma.student.count({ where });
+  }
+
+  async countActiveBySdExtracurricularId(sdExtracurricularId: number): Promise<number> {
+    return this.prisma.student.count({
+      where: {
+        status: "ACTIVE",
+        sdExtracurriculars: {
+          some: { id: sdExtracurricularId },
+        },
+      },
     });
   }
 }

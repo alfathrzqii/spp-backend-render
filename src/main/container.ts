@@ -261,13 +261,17 @@ export class Container {
     this.extraEquipmentTariffRepository
   );
   public readonly deleteExtraEquipmentTariffUseCase = new DeleteExtraEquipmentTariffUseCase(
-    this.extraEquipmentTariffRepository
+    this.extraEquipmentTariffRepository,
+    this.studentRepository
   );
 
   public readonly createFulldayTariffUseCase = new CreateFulldayTariffUseCase(this.fulldayTariffRepository);
   public readonly getFulldayTariffsUseCase = new GetFulldayTariffsUseCase(this.fulldayTariffRepository);
   public readonly updateFulldayTariffUseCase = new UpdateFulldayTariffUseCase(this.fulldayTariffRepository);
-  public readonly deleteFulldayTariffUseCase = new DeleteFulldayTariffUseCase(this.fulldayTariffRepository);
+  public readonly deleteFulldayTariffUseCase = new DeleteFulldayTariffUseCase(
+    this.fulldayTariffRepository,
+    this.studentRepository
+  );
 
   public readonly createReRegistrationTariffUseCase = new CreateReRegistrationTariffUseCase(
     this.reRegistrationTariffRepository
@@ -279,7 +283,8 @@ export class Container {
     this.reRegistrationTariffRepository
   );
   public readonly deleteReRegistrationTariffUseCase = new DeleteReRegistrationTariffUseCase(
-    this.reRegistrationTariffRepository
+    this.reRegistrationTariffRepository,
+    this.studentRepository
   );
 
   public readonly createSdExtracurricularUseCase = new CreateSdExtracurricularUseCase(
@@ -292,13 +297,17 @@ export class Container {
     this.sdExtracurricularRepository
   );
   public readonly deleteSdExtracurricularUseCase = new DeleteSdExtracurricularUseCase(
-    this.sdExtracurricularRepository
+    this.sdExtracurricularRepository,
+    this.studentRepository
   );
 
   public readonly createSppTariffUseCase = new CreateSppTariffUseCase(this.sppTariffRepository);
   public readonly getSppTariffsUseCase = new GetSppTariffsUseCase(this.sppTariffRepository);
   public readonly updateSppTariffUseCase = new UpdateSppTariffUseCase(this.sppTariffRepository);
-  public readonly deleteSppTariffUseCase = new DeleteSppTariffUseCase(this.sppTariffRepository);
+  public readonly deleteSppTariffUseCase = new DeleteSppTariffUseCase(
+    this.sppTariffRepository,
+    this.studentRepository
+  );
 
   // Controllers
   public readonly authController = new AuthController(
