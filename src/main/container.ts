@@ -165,7 +165,10 @@ export class Container {
     this.studentRepository,
     this.sppTariffRepository
   );
-  public readonly deleteInvoiceUseCase = new DeleteInvoiceUseCase(this.invoiceRepository);
+  public readonly deleteInvoiceUseCase = new DeleteInvoiceUseCase(
+    this.invoiceRepository,
+    this.studentRepository
+  );
   public readonly getUnpaidInvoicesUseCase = new GetUnpaidInvoicesUseCase(
     this.studentRepository,
     this.invoiceRepository,
