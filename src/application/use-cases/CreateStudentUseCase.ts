@@ -3,7 +3,8 @@ import type { IUserRepository } from "../../domain/repositories/IUserRepository.
 import type { ISppTariffRepository } from "../../domain/repositories/ISppTariffRepository.js";
 import type { IPasswordHasher } from "../ports/IPasswordHasher.js";
 import type { Student } from "../../domain/entities/Student.js";
-import { BadRequestError, NotFoundError } from "../../domain/errors/AppError.js";
+import { BadRequestError } from "../../domain/errors/AppError.js";
+import { formatBirthDateToDefaultPassword } from "../../domain/services/ParentPasswordHelper.js";
 
 export interface CreateStudentRequest {
   studentNumber: string;
@@ -16,6 +17,7 @@ export interface CreateStudentRequest {
   discountExtracurricular?: number;
   registrationStatus?: string;
   isFullday?: boolean;
+  birthDate?: string | null | undefined;
   parentName: string;
   parentEmail?: string;
   parentPhoneNumber: string;
@@ -75,7 +77,8 @@ export class CreateStudentUseCase {
       }
       parentId = existingParent.id;
     } else {
-      const passwordHash = await this.passwordHasher.hash("parent123");
+      const defaultPassword = formatBirthDateToDefaultPassword(data.birthDate);
+      const passwordHash = await this.passwordHasher.hash(defaultPassword);
       parentDataToCreate = {
         name: data.parentName,
         email: data.parentEmail || `${data.parentPhoneNumber}@sekolah.id`, // Fallback email jika tidak ada
