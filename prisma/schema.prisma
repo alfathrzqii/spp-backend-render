@@ -174,19 +174,19 @@ model Invoice {
 
 model Transaction {
   id            Int           @id @default(autoincrement())
-  date          DateTime      @default(now())
+  date          DateTime      @default(now()) @db.Timestamptz(3)
   type          CategoryType // INCOME / EXPENSE
   categoryId    Int           @map("category_id")
   invoiceId     Int?          @map("invoice_id") // Nullable, terisi hanya jika transaksi ini adalah pelunasan tagihan SPP
   paymentMethod PaymentMethod @map("payment_method")
-  amount        Int // Nominal uang masuk/keluar. (Ganti BigInt jika kalkulasi akumulasi Anda melewati 2.1 miliar)
+  amount        BigInt // Nominal uang masuk/keluar dalam Rupiah (BigInt mencegah overflow akumulasi > Rp 2,14 miliar)
   description   String?       @db.Text
   schoolUnitId  Int           @map("school_unit_id")
-  recordedById  Int?          @map("recorded_by_id") // Nullable, kosong jika sistem otomatis (seperti webhook Midtrans)
+  recordedById  Int?          @map("recorded_by_id") // Nullable, kosong jika sistem otomatis (seperti webhook gateway)
 
   // Relasi
   category   Category   @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  invoice    Invoice?   @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  invoice    Invoice?   @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
   schoolUnit SchoolUnit @relation(fields: [schoolUnitId], references: [id], onDelete: Restrict)
   recordedBy User?      @relation("RecorderToTransactions", fields: [recordedById], references: [id], onDelete: SetNull)
 
@@ -204,7 +204,7 @@ model ActivityLog {
   action      String   @db.VarChar(100) // e.g., "CREATE_TRANSACTION", "UPDATE_TRANSACTION", etc.
   description String   @db.Text
   ipAddress   String?  @map("ip_address") @db.VarChar(50)
-  createdAt   DateTime @default(now()) @map("created_at")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@map("activity_logs")
 }

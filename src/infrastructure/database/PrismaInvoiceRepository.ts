@@ -30,7 +30,7 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
       tx.type as CategoryType,
       tx.categoryId,
       tx.paymentMethod as PaymentMethod,
-      tx.amount,
+      Number(tx.amount),
       tx.schoolUnitId,
       tx.invoiceId,
       tx.description,
@@ -286,7 +286,15 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
       this.prisma.invoice.count({ where }),
     ]);
 
-    return { invoices: invoices as unknown as InvoiceWithDetailsDTO[], total };
+    const serializedInvoices = invoices.map((inv) => ({
+      ...inv,
+      transactions: inv.transactions.map((tx) => ({
+        ...tx,
+        amount: Number(tx.amount),
+      })),
+    }));
+
+    return { invoices: serializedInvoices as unknown as InvoiceWithDetailsDTO[], total };
   }
 
   async getPaidAmount(invoiceId: number): Promise<number> {
@@ -294,7 +302,7 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
       where: { invoiceId, type: "INCOME" as any },
       _sum: { amount: true },
     });
-    return txSum._sum.amount || 0;
+    return Number(txSum._sum.amount || 0);
   }
 
   async updateStatus(
@@ -667,7 +675,13 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
       },
     });
 
-    return invoices as any;
+    return invoices.map((inv) => ({
+      ...inv,
+      transactions: inv.transactions.map((tx) => ({
+        ...tx,
+        amount: Number(tx.amount),
+      })),
+    })) as any;
   }
 
   async findByStudentAndYearWithTransactions(
@@ -712,7 +726,13 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
       orderBy: { month: "asc" },
     });
 
-    return invoices as any;
+    return invoices.map((inv) => ({
+      ...inv,
+      transactions: inv.transactions.map((tx) => ({
+        ...tx,
+        amount: Number(tx.amount),
+      })),
+    })) as any;
   }
 
   async findPendingBatchByStudentId(studentId: number): Promise<BatchInvoiceItemDTO[]> {
@@ -778,7 +798,13 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
       },
     });
 
-    return invoices as any;
+    return invoices.map((inv) => ({
+      ...inv,
+      transactions: inv.transactions.map((tx) => ({
+        ...tx,
+        amount: Number(tx.amount),
+      })),
+    })) as any;
   }
 }
 
