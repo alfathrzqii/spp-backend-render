@@ -1,6 +1,7 @@
 import type { IPasswordHasher } from "../ports/IPasswordHasher.js";
 import type { IStudentRepository } from "../../domain/repositories/IStudentRepository.js";
 import type { ISchoolUnitRepository } from "../../domain/repositories/ISchoolUnitRepository.js";
+import { formatBirthDateToDefaultPassword } from "../../domain/services/ParentPasswordHelper.js";
 
 export interface ImportStudentRow {
   nis?: string | number;
@@ -42,30 +43,6 @@ export class ImportStudentsUseCase {
     private studentRepository: IStudentRepository,
     private schoolUnitRepository: ISchoolUnitRepository
   ) {}
-
-  private formatBirthDateToPassword(birthDate: string): string {
-    if (!birthDate) return "parent123";
-    const clean = birthDate.trim();
-
-    if (clean.includes("-")) {
-      const parts = clean.split("-");
-      if (parts[0] && parts[0].length === 4) {
-        return `${parts[2]}${parts[1]}${parts[0]}`; // YYYY-MM-DD -> DDMMYYYY
-      }
-      return parts.join(""); // DD-MM-YYYY -> DDMMYYYY
-    }
-
-    if (clean.includes("/")) {
-      const parts = clean.split("/");
-      if (parts[2] && parts[2].length === 4) {
-        return `${parts[0]}${parts[1]}${parts[2]}`;
-      } else if (parts[0] && parts[0].length === 4) {
-        return `${parts[2]}${parts[1]}${parts[0]}`;
-      }
-    }
-
-    return clean.replace(/[^0-9]/g, "") || "parent123";
-  }
 
   private getUnitIdByName(name: string): number {
     const clean = name.trim().toUpperCase();
@@ -135,7 +112,7 @@ export class ImportStudentsUseCase {
         // Ensure school unit exists in master data to avoid FK constraint errors
         await this.schoolUnitRepository.ensureExists(schoolUnitId, unitName);
 
-        const defaultPassword = this.formatBirthDateToPassword(birthDate);
+        const defaultPassword = formatBirthDateToDefaultPassword(birthDate);
         const passwordHash = await this.passwordHasher.hash(defaultPassword);
 
         await this.studentRepository.importStudentWithParent({
