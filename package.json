@@ -2,7 +2,7 @@
   "name": "spp-backend",
   "version": "1.0.0",
   "type": "module",
-  "main": "index.js",
+  "main": "dist/main/server.js",
   "scripts": {
     "dev": "tsx src/main/server.ts",
     "build": "tsc",
@@ -21,16 +21,6 @@
   "license": "ISC",
   "description": "",
   "devDependencies": {
-    "@types/supertest": "^7.2.0",
-    "@vitest/coverage-v8": "^4.1.9",
-    "supertest": "^7.2.2",
-    "ts-node": "^10.9.2",
-    "tsx": "^4.22.3",
-    "vitest": "^4.1.9",
-    "vitest-mock-extended": "^4.0.0"
-  },
-  "dependencies": {
-    "@prisma/client": "^6.19.3",
     "@types/bcrypt": "^6.0.0",
     "@types/cookie-parser": "^1.4.10",
     "@types/cors": "^2.8.19",
@@ -38,6 +28,16 @@
     "@types/jsonwebtoken": "^9.0.10",
     "@types/morgan": "^1.9.10",
     "@types/node": "^25.9.4",
+    "@types/supertest": "^7.2.0",
+    "@vitest/coverage-v8": "^4.1.9",
+    "supertest": "^7.2.2",
+    "tsx": "^4.22.3",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.9",
+    "vitest-mock-extended": "^4.0.0"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.19.3",
     "bcrypt": "^6.0.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
@@ -47,7 +47,6 @@
     "jsonwebtoken": "^9.0.3",
     "morgan": "^1.10.1",
     "prisma": "^6.19.3",
-    "typescript": "^6.0.3",
     "winston": "^3.19.0",
     "zod": "^3.22.4"
   }
