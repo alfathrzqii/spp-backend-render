@@ -34,11 +34,12 @@ export class PrismaTransactionRepository implements ITransactionRepository {
   }
 
   async findAll(filter?: {
-    schoolUnitId?: number;
-    type?: string;
-    categoryId?: number;
-    startDate?: Date;
-    endDate?: Date;
+    schoolUnitId?: number | undefined;
+    type?: string | undefined;
+    categoryId?: number | undefined;
+    startDate?: Date | undefined;
+    endDate?: Date | undefined;
+    endDateExclusive?: Date | undefined;
   }): Promise<any[]> {
     const where: any = {};
     if (filter?.schoolUnitId !== undefined) {
@@ -50,10 +51,14 @@ export class PrismaTransactionRepository implements ITransactionRepository {
     if (filter?.categoryId !== undefined) {
       where.categoryId = filter.categoryId;
     }
-    if (filter?.startDate || filter?.endDate) {
+    if (filter?.startDate || filter?.endDate || filter?.endDateExclusive) {
       where.date = {};
       if (filter.startDate) where.date.gte = filter.startDate;
-      if (filter.endDate) where.date.lte = filter.endDate;
+      if (filter.endDateExclusive) {
+        where.date.lt = filter.endDateExclusive;
+      } else if (filter.endDate) {
+        where.date.lte = filter.endDate;
+      }
     }
 
     const transactions = await this.prisma.transaction.findMany({
@@ -79,18 +84,23 @@ export class PrismaTransactionRepository implements ITransactionRepository {
   }
 
   async getSummary(filter?: {
-    schoolUnitId?: number;
-    startDate?: Date;
-    endDate?: Date;
+    schoolUnitId?: number | undefined;
+    startDate?: Date | undefined;
+    endDate?: Date | undefined;
+    endDateExclusive?: Date | undefined;
   }): Promise<{ totalIncome: number; totalExpense: number }> {
     const where: any = {};
     if (filter?.schoolUnitId !== undefined) {
       where.schoolUnitId = filter.schoolUnitId;
     }
-    if (filter?.startDate || filter?.endDate) {
+    if (filter?.startDate || filter?.endDate || filter?.endDateExclusive) {
       where.date = {};
       if (filter.startDate) where.date.gte = filter.startDate;
-      if (filter.endDate) where.date.lte = filter.endDate;
+      if (filter.endDateExclusive) {
+        where.date.lt = filter.endDateExclusive;
+      } else if (filter.endDate) {
+        where.date.lte = filter.endDate;
+      }
     }
 
     const incomeSum = await this.prisma.transaction.aggregate({
