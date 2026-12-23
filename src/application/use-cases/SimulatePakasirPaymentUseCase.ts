@@ -18,8 +18,13 @@ export class SimulatePakasirPaymentUseCase {
   ) {}
 
   async execute(input: SimulatePakasirPaymentInput) {
-    if (process.env.NODE_ENV === "production") {
-      throw new ForbiddenError("Simulasi pembayaran dinonaktifkan pada lingkungan produksi");
+    if (
+      process.env["NODE_ENV"] !== "development" ||
+      process.env["ENABLE_PAYMENT_SIMULATION"] !== "true"
+    ) {
+      throw new ForbiddenError(
+        "Simulasi pembayaran dinonaktifkan. Hanya tersedia di lingkungan development dengan ENABLE_PAYMENT_SIMULATION=true."
+      );
     }
 
     const { orderId, amount } = input;
