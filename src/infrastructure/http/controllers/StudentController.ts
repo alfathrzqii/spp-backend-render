@@ -79,12 +79,7 @@ export class StudentController {
 
   async getAll(req: Request, res: Response, next: NextFunction) {
     try {
-      let { schoolUnitId, search, className, discount, status, excludePpdb } = req.query;
-
-      // Jika UNIT_ADMIN, paksa schoolUnitId miliknya
-      if (req.user?.role === "UNIT_ADMIN") {
-        schoolUnitId = req.user.schoolUnitId?.toString();
-      }
+      const { schoolUnitId, search, className, discount, status, excludePpdb } = req.query;
 
       const filter: {
         schoolUnitId?: number;
@@ -95,7 +90,10 @@ export class StudentController {
         excludePpdb?: boolean;
       } = {};
       if (schoolUnitId) {
-        filter.schoolUnitId = parseInt(schoolUnitId as string);
+        const parsedUnitId = parseInt(schoolUnitId as string, 10);
+        if (!Number.isNaN(parsedUnitId)) {
+          filter.schoolUnitId = parsedUnitId;
+        }
       }
       if (search) {
         filter.search = search as string;
@@ -113,7 +111,7 @@ export class StudentController {
         filter.excludePpdb = true;
       }
 
-      const students = await this.getStudentsUseCase.execute(filter);
+      const students = await this.getStudentsUseCase.execute(filter, req.user);
 
       return res.status(200).json({
         success: true,

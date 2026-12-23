@@ -8,6 +8,7 @@ declare global {
         email: string;
         role: Role;
         schoolUnitId: number | null;
+        className?: string | null | undefined;
       };
     }
   }
