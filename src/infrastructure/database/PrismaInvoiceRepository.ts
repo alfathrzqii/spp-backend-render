@@ -72,7 +72,7 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
     },
     transactionData: {
       type: CategoryType;
-      categoryId: number;
+      categoryId?: number | undefined;
       paymentMethod: PaymentMethod;
       amount: number;
       description: string;
@@ -83,15 +83,69 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
   ): Promise<{ invoice: Invoice; transaction: Transaction }> {
     return await this.prisma.$transaction(async (tx) => {
       let rawInvoice: any;
+      let finalTxAmount = transactionData.amount;
+
       if (existingInvoiceId) {
+        // Kunci baris invoice (SELECT ... FOR UPDATE) agar klik ganda tidak memicu double-payment TOCTOU
+        const lockedRows = await tx.$queryRaw<Array<{ id: number; status: string; amount: number }>>`
+          SELECT id, status::text AS status, amount
+          FROM invoices
+          WHERE id = ${existingInvoiceId}
+          FOR UPDATE
+        `;
+        const locked = lockedRows[0];
+        if (!locked) {
+          throw new BadRequestError("Gagal: Tagihan tidak ditemukan");
+        }
+        if (locked.status === "PAID") {
+          throw new BadRequestError("Gagal: Tagihan ini sudah lunas (PAID)");
+        }
+        if (locked.status === "VOID") {
+          throw new BadRequestError("Gagal: Tagihan ini sudah dibatalkan (VOID)");
+        }
+
+        const paidAgg = await tx.transaction.aggregate({
+          where: { invoiceId: existingInvoiceId, type: "INCOME" as any },
+          _sum: { amount: true },
+        });
+        const existingPaidSum = Number(paidAgg._sum.amount || 0);
+        const targetAmount = invoiceData.amount;
+        const remaining = Math.max(0, targetAmount - existingPaidSum);
+
+        if (remaining <= 0) {
+          throw new BadRequestError("Gagal: Tagihan ini sudah terbayar penuh");
+        }
+
+        finalTxAmount = Math.min(transactionData.amount, remaining);
+        if (finalTxAmount <= 0) {
+          throw new BadRequestError("Gagal: Nominal pembayaran tidak valid");
+        }
+
+        const atomicStatus = existingPaidSum + finalTxAmount >= targetAmount ? "PAID" : "PENDING";
+
+        // Simpan juga hasil rekalkulasi baseAmount, discountApplied, dan amount pada invoice PENDING
         rawInvoice = await tx.invoice.update({
           where: { id: existingInvoiceId },
-          data: { status: invoiceData.status as any },
+          data: {
+            status: atomicStatus as any,
+            baseAmount: invoiceData.baseAmount,
+            discountApplied: invoiceData.discountApplied,
+            amount: targetAmount,
+          },
         });
       } else {
-        rawInvoice = await tx.invoice.create({
-          data: invoiceData as any,
-        });
+        try {
+          rawInvoice = await tx.invoice.create({
+            data: invoiceData as any,
+          });
+        } catch (err: any) {
+          if (err?.code === "P2002") {
+            throw new BadRequestError(
+              "Tagihan untuk periode ini sedang diproses secara bersamaan atau sudah tercatat. Silakan muat ulang dan coba lagi."
+            );
+          }
+          throw err;
+        }
       }
 
       // Ensure appropriate income category exists in database to prevent FK constraint violation
@@ -127,6 +181,7 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
       const transaction = await tx.transaction.create({
         data: {
           ...transactionData,
+          amount: finalTxAmount,
           categoryId,
           invoiceId: rawInvoice.id,
         },
