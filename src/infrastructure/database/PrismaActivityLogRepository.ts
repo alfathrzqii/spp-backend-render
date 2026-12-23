@@ -73,7 +73,6 @@ export class PrismaActivityLogRepository implements IActivityLogRepository {
         action: data.action,
         description: data.description,
         ipAddress: data.ipAddress ?? null,
-        userAgent: data.userAgent ?? null,
       },
     });
   }
