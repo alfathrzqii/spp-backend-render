@@ -12,9 +12,20 @@ export const offlinePaymentSchema = z.object({
       .number({ required_error: "Tahun wajib diisi" })
       .int()
       .min(2000, { message: "Tahun tidak valid" }),
-    invoiceType: z.enum(["SPP", "UANG_PENGEMBANGAN", "DAFTAR_ULANG", "UANG_PERALATAN", "EKSTRAKURIKULER", "SERAGAM"], {
-      required_error: "Tipe invoice wajib diisi",
-    }),
-    paymentAmount: z.number().min(0).optional(),
+    invoiceType: z.enum(
+      [
+        "SPP",
+        "FULLDAY",
+        "UANG_PENGEMBANGAN",
+        "DAFTAR_ULANG",
+        "UANG_PERALATAN",
+        "EKSTRAKURIKULER",
+        "SERAGAM",
+      ],
+      {
+        required_error: "Tipe invoice wajib diisi",
+      }
+    ),
+    paymentAmount: z.number().int().min(0).optional(),
   }),
 });

@@ -3,8 +3,16 @@ import type { IStudentRepository } from "../../domain/repositories/IStudentRepos
 import type { ISppTariffRepository } from "../../domain/repositories/ISppTariffRepository.js";
 import type { IExtraEquipmentTariffRepository } from "../../domain/repositories/IExtraEquipmentTariffRepository.js";
 import type { IFulldayTariffRepository } from "../../domain/repositories/IFulldayTariffRepository.js";
+import type { IReRegistrationTariffRepository } from "../../domain/repositories/IReRegistrationTariffRepository.js";
 import { InvoiceType, InvoiceStatus, CategoryType, PaymentMethod } from "../../domain/enums/index.js";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../../domain/errors/AppError.js";
+import {
+  calculateInvoiceFee,
+  getCategoryNameForInvoiceType,
+  isBeforeBillingStart,
+  resolveExtraEquipmentLevel,
+  resolveSchoolUnitCode,
+} from "../../domain/services/FeeCalculationService.js";
 
 export interface ProcessOfflinePaymentInput {
   studentId?: number | undefined;
@@ -28,7 +36,8 @@ export class ProcessOfflinePaymentUseCase {
     private studentRepository: IStudentRepository,
     private sppTariffRepository: ISppTariffRepository,
     private extraEquipmentTariffRepository?: IExtraEquipmentTariffRepository,
-    private fulldayTariffRepository?: IFulldayTariffRepository
+    private fulldayTariffRepository?: IFulldayTariffRepository,
+    private reRegistrationTariffRepository?: IReRegistrationTariffRepository
   ) {}
 
   async execute(input: ProcessOfflinePaymentInput) {
@@ -66,11 +75,7 @@ export class ProcessOfflinePaymentUseCase {
     const yearNum = Number(year);
     const monthNum = Number(month);
 
-    if (
-      yearNum < student.enrollmentYear ||
-      (yearNum === student.enrollmentYear && monthNum < 7) ||
-      (yearNum === 2026 && monthNum < 7)
-    ) {
+    if (isBeforeBillingStart(yearNum, monthNum, student.enrollmentYear)) {
       throw new BadRequestError(
         "Akses ditolak: Tagihan tidak tersedia untuk periode sebelum siswa terdaftar atau sebelum sistem dimulai (Juli 2026)"
       );
@@ -88,9 +93,11 @@ export class ProcessOfflinePaymentUseCase {
       throw new BadRequestError(`Gagal: Tagihan ${invoiceType} siswa untuk bulan dan tahun tersebut sudah lunas`);
     }
 
-    // 2. Kalkulasi & Snapshot Tarif Dasar (Jika Invoice Belum Ada)
-    let invoiceData: any;
+    if (existingInvoice && existingInvoice.status === InvoiceStatus.VOID) {
+      throw new BadRequestError(`Gagal: Tagihan ${invoiceType} ini sudah dibatalkan (VOID) dan tidak dapat dibayar`);
+    }
 
+    // 2. Kalkulasi & Snapshot Tarif Dasar melalui FeeCalculationService tunggal
     const tariff = await this.sppTariffRepository.findByUnitAndYear(
       student.schoolUnitId,
       student.enrollmentYear
@@ -100,103 +107,78 @@ export class ProcessOfflinePaymentUseCase {
       throw new NotFoundError("Gagal: Master tarif SPP untuk angkatan siswa ini belum dikonfigurasi");
     }
 
-    let baseAmount = 0;
-    let discountApplied = 0;
+    const unitCode = resolveSchoolUnitCode(student.schoolUnitId, student.schoolUnit?.name);
+    const isPpdb = String(student.className || "").trim().toUpperCase() === "PPDB";
 
-    if (invoiceType === InvoiceType.SPP) {
-      baseAmount = tariff.amount;
-      discountApplied = Math.min(baseAmount, student.discountAmount);
-    } else if (invoiceType === InvoiceType.UANG_PENGEMBANGAN) {
-      baseAmount = tariff.developmentFee;
-    } else if (invoiceType === InvoiceType.DAFTAR_ULANG) {
-      baseAmount = tariff.reRegistrationFee;
-    } else if (invoiceType === InvoiceType.UANG_PERALATAN) {
-      let equipFee = 0;
-      if ((student.schoolUnitId === 1 || student.schoolUnitId === 2) && this.extraEquipmentTariffRepository) {
-        const level = student.schoolUnitId === 1 
-          ? "KB" 
-          : (student.className.trim().toUpperCase().charAt(0) === "B" ? "B" : "A");
-        const extraTariff = await this.extraEquipmentTariffRepository.findByUnitYearAndLevel(
-          student.schoolUnitId,
-          student.enrollmentYear,
-          level
-        );
-        if (extraTariff) {
-          if (student.registrationStatus === "BARU") {
-            equipFee = extraTariff.equipmentFeeNew || extraTariff.equipmentFee;
-          } else if (student.registrationStatus === "NAIK_KELAS") {
-            equipFee = extraTariff.equipmentFeePromotion || extraTariff.equipmentFee;
-          } else if (student.registrationStatus === "TINGGAL_KELAS") {
-            equipFee = extraTariff.equipmentFeeRepeat || extraTariff.equipmentFee;
-          } else {
-            equipFee = extraTariff.equipmentFeeNew || extraTariff.equipmentFee;
-          }
-        }
-      }
-      baseAmount = equipFee;
-      discountApplied = Math.min(baseAmount, student.discountEquipment || 0);
-    } else if (invoiceType === InvoiceType.EKSTRAKURIKULER) {
-      let extraFee = 0;
-      if (student.schoolUnitId === 3) {
-        if (student.sdExtracurriculars && student.sdExtracurriculars.length > 0) {
-          extraFee = student.sdExtracurriculars.reduce((sum: number, e: any) => sum + (e.fee || 0), 0);
-        }
-      } else if ((student.schoolUnitId === 1 || student.schoolUnitId === 2) && this.extraEquipmentTariffRepository) {
-        const level = student.schoolUnitId === 1 
-          ? "KB" 
-          : (student.className.trim().toUpperCase().charAt(0) === "B" ? "B" : "A");
-        const extraTariff = await this.extraEquipmentTariffRepository.findByUnitYearAndLevel(
-          student.schoolUnitId,
-          student.enrollmentYear,
-          level
-        );
-        if (extraTariff) {
-          if (student.registrationStatus === "BARU") {
-            extraFee = extraTariff.extracurricularFeeNew || extraTariff.extracurricularFee;
-          } else if (student.registrationStatus === "NAIK_KELAS") {
-            extraFee = extraTariff.extracurricularFeePromotion || extraTariff.extracurricularFee;
-          } else if (student.registrationStatus === "TINGGAL_KELAS") {
-            extraFee = extraTariff.extracurricularFeeRepeat || extraTariff.extracurricularFee;
-          } else {
-            extraFee = extraTariff.extracurricularFeeNew || extraTariff.extracurricularFee;
-          }
-        }
-      }
-      baseAmount = extraFee;
-      discountApplied = Math.min(baseAmount, student.discountExtracurricular || 0);
-    } else if (invoiceType === InvoiceType.SERAGAM) {
-      baseAmount = tariff.uniformFee;
-    } else if (invoiceType === InvoiceType.FULLDAY) {
-      let fulldayFee = 0;
-      if (student.isFullday && (student.schoolUnitId === 1 || student.schoolUnitId === 2) && this.fulldayTariffRepository) {
-        const ft = await this.fulldayTariffRepository.findByUnitAndYear(
-          student.schoolUnitId,
-          student.enrollmentYear
-        );
-        if (ft) {
-          fulldayFee = ft.monthlyFee;
-        }
-      }
-      baseAmount = fulldayFee;
+    let reRegistrationTariff = null;
+    if (invoiceType === InvoiceType.DAFTAR_ULANG && this.reRegistrationTariffRepository) {
+      reRegistrationTariff = await this.reRegistrationTariffRepository.findByUnitAndYear(
+        student.schoolUnitId,
+        student.enrollmentYear
+      );
     }
 
-    const totalInvoiceAmount = baseAmount - discountApplied;
+    let extraEquipmentTariff = null;
+    if (
+      (invoiceType === InvoiceType.UANG_PERALATAN || invoiceType === InvoiceType.EKSTRAKURIKULER) &&
+      this.extraEquipmentTariffRepository
+    ) {
+      const level = resolveExtraEquipmentLevel(unitCode, student.className, isPpdb);
+      if (level) {
+        extraEquipmentTariff = await this.extraEquipmentTariffRepository.findByUnitYearAndLevel(
+          student.schoolUnitId,
+          student.enrollmentYear,
+          level
+        );
+      }
+    }
 
-    // Hitung berapa yang sudah dibayar
+    let fulldayTariff = null;
+    if (
+      invoiceType === InvoiceType.FULLDAY &&
+      student.isFullday &&
+      (unitCode === "KB" || unitCode === "RA") &&
+      this.fulldayTariffRepository
+    ) {
+      fulldayTariff = await this.fulldayTariffRepository.findByUnitAndYear(
+        student.schoolUnitId,
+        student.enrollmentYear
+      );
+    }
+
+    const { baseAmount, discountApplied, netAmount: totalInvoiceAmount } = calculateInvoiceFee({
+      invoiceType,
+      student: {
+        schoolUnitId: student.schoolUnitId,
+        schoolUnitName: student.schoolUnit?.name,
+        className: student.className,
+        enrollmentYear: student.enrollmentYear,
+        discountAmount: student.discountAmount,
+        discountEquipment: student.discountEquipment,
+        discountExtracurricular: student.discountExtracurricular,
+        registrationStatus: student.registrationStatus,
+        isFullday: student.isFullday,
+        sdExtracurriculars: student.sdExtracurriculars,
+      },
+      sppTariff: tariff,
+      reRegistrationTariff,
+      extraEquipmentTariff,
+      fulldayTariff,
+    });
+
+    // Hitung total cicilan yang sudah dibayarkan (tanpa pernah mereset currentPaid ke 0)
     let currentPaid = 0;
     if (existingInvoice) {
       currentPaid = await this.invoiceRepository.getPaidAmount(existingInvoice.id);
-      if (existingInvoice.status === InvoiceStatus.PENDING && currentPaid >= totalInvoiceAmount) {
-        currentPaid = 0;
-      }
     }
 
-    const targetInvoiceAmount = (existingInvoice && existingInvoice.status !== InvoiceStatus.PENDING)
-      ? existingInvoice.amount
-      : totalInvoiceAmount;
+    const targetInvoiceAmount =
+      existingInvoice && existingInvoice.status !== InvoiceStatus.PENDING
+        ? existingInvoice.amount
+        : totalInvoiceAmount;
     const remainingAmount = Math.max(0, targetInvoiceAmount - currentPaid);
 
-    // Tentukan nominal transaksi pembayaran tunai ini
+    // Tentukan nominal transaksi pembayaran offline ini
     let paymentTxAmount = paymentAmount !== undefined ? paymentAmount : remainingAmount;
     if (paymentTxAmount > remainingAmount) {
       paymentTxAmount = remainingAmount;
@@ -208,9 +190,9 @@ export class ProcessOfflinePaymentUseCase {
 
     // Tentukan status akhir invoice setelah pembayaran ini
     const totalPaidAfterTx = currentPaid + paymentTxAmount;
-    const finalInvoiceAmount = targetInvoiceAmount;
-    const finalStatus = totalPaidAfterTx >= finalInvoiceAmount ? InvoiceStatus.PAID : InvoiceStatus.PENDING;
+    const finalStatus = totalPaidAfterTx >= targetInvoiceAmount ? InvoiceStatus.PAID : InvoiceStatus.PENDING;
 
+    let invoiceData: any;
     if (!existingInvoice) {
       invoiceData = {
         studentId: finalStudentId,
@@ -234,14 +216,7 @@ export class ProcessOfflinePaymentUseCase {
       }
     }
 
-    let categoryName = "SPP";
-    if (invoiceType === InvoiceType.UANG_PENGEMBANGAN) categoryName = "Uang Pengembangan";
-    else if (invoiceType === InvoiceType.DAFTAR_ULANG) categoryName = "Daftar Ulang";
-    else if (invoiceType === InvoiceType.UANG_PERALATAN) categoryName = "Uang Peralatan";
-    else if (invoiceType === InvoiceType.EKSTRAKURIKULER) categoryName = "Uang Ekstrakurikuler";
-    else if (invoiceType === InvoiceType.SERAGAM) categoryName = "Uang Seragam";
-    else if (invoiceType === InvoiceType.FULLDAY) categoryName = "Uang Fullday";
-
+    const categoryName = getCategoryNameForInvoiceType(invoiceType);
     const isTransfer = paymentMethod === PaymentMethod.TRANSFER;
     const transactionData = {
       type: CategoryType.INCOME,
