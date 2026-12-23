@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import { ForbiddenError } from "../../../domain/errors/AppError.js";
+import { parseWibDateRange } from "../../../domain/services/WibDateHelper.js";
 import type { CreateTransactionUseCase } from "../../../application/use-cases/CreateTransactionUseCase.js";
 import type { GetTransactionsUseCase } from "../../../application/use-cases/GetTransactionsUseCase.js";
 import type { UpdateTransactionUseCase } from "../../../application/use-cases/UpdateTransactionUseCase.js";
@@ -70,8 +71,13 @@ export class TransactionController {
       if (schoolUnitId) filter.schoolUnitId = Number(schoolUnitId);
       if (type) filter.type = type as string;
       if (categoryId) filter.categoryId = Number(categoryId);
-      if (startDate) filter.startDate = new Date(startDate as string);
-      if (endDate) filter.endDate = new Date(endDate as string);
+      const parsedDates = parseWibDateRange(
+        startDate ? String(startDate) : undefined,
+        endDate ? String(endDate) : undefined
+      );
+      if (parsedDates.startDate) filter.startDate = parsedDates.startDate;
+      if (parsedDates.endDate) filter.endDate = parsedDates.endDate;
+      if (parsedDates.endDateExclusive) filter.endDateExclusive = parsedDates.endDateExclusive;
 
       const result = await this.getTransactionsUseCase.execute(filter);
 

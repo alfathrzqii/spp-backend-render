@@ -4,20 +4,28 @@ export class GetTransactionsUseCase {
   constructor(private transactionRepository: ITransactionRepository) {}
 
   async execute(filter?: {
-    schoolUnitId?: number;
-    type?: string;
-    categoryId?: number;
-    startDate?: Date;
-    endDate?: Date;
+    schoolUnitId?: number | undefined;
+    type?: string | undefined;
+    categoryId?: number | undefined;
+    startDate?: Date | undefined;
+    endDate?: Date | undefined;
+    endDateExclusive?: Date | undefined;
   }): Promise<{ summary: any; data: any[] }> {
-    const transactions = await this.transactionRepository.findAll(filter);
-
-    const summaryFilter: any = {};
+    const summaryFilter: {
+      schoolUnitId?: number | undefined;
+      startDate?: Date | undefined;
+      endDate?: Date | undefined;
+      endDateExclusive?: Date | undefined;
+    } = {};
     if (filter?.schoolUnitId !== undefined) summaryFilter.schoolUnitId = filter.schoolUnitId;
     if (filter?.startDate !== undefined) summaryFilter.startDate = filter.startDate;
     if (filter?.endDate !== undefined) summaryFilter.endDate = filter.endDate;
+    if (filter?.endDateExclusive !== undefined) summaryFilter.endDateExclusive = filter.endDateExclusive;
 
-    const summaryData = await this.transactionRepository.getSummary(summaryFilter);
+    const [transactions, summaryData] = await Promise.all([
+      this.transactionRepository.findAll(filter),
+      this.transactionRepository.getSummary(summaryFilter),
+    ]);
 
     const summary = {
       totalIncome: summaryData.totalIncome,
