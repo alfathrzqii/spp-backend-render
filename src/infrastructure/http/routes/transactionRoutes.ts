@@ -2,7 +2,7 @@ import { Router } from "express";
 import { authMiddleware } from "../middlewares/authMiddleware.js";
 import { roleMiddleware } from "../middlewares/roleMiddleware.js";
 import { validateRequest } from "../middlewares/validateRequest.js";
-import { createTransactionSchema } from "../schemas/transactionSchema.js";
+import { createTransactionSchema, updateTransactionSchema } from "../schemas/transactionSchema.js";
 import { container } from "../../../main/container.js";
 
 const router = Router();
@@ -28,6 +28,7 @@ router.put(
   "/:id",
   authMiddleware,
   roleMiddleware(["SUPER_ADMIN"]),
+  validateRequest(updateTransactionSchema),
   transactionController.update.bind(transactionController)
 );
 
