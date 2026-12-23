@@ -3,6 +3,7 @@ import type { LoginUseCase } from "../../../application/use-cases/LoginUseCase.j
 import type { GetMeUseCase } from "../../../application/use-cases/GetMeUseCase.js";
 import type { ITokenService } from "../../../application/ports/index.js";
 import { getAuthCookieOptions, getClearAuthCookieOptions } from "../utils/cookieConfig.js";
+import { revokeToken } from "../../services/SessionRevocationStore.js";
 
 export class AuthController {
   constructor(
@@ -22,6 +23,7 @@ export class AuthController {
         email: user.email,
         role: user.role,
         schoolUnitId: user.schoolUnitId,
+        sessionStartedAt: Math.floor(Date.now() / 1000),
       });
 
       res.cookie("token", token, getAuthCookieOptions(req));
@@ -58,6 +60,10 @@ export class AuthController {
 
   async logout(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
+      const token = req.cookies?.token;
+      if (typeof token === "string") {
+        revokeToken(token);
+      }
       res.clearCookie("token", getClearAuthCookieOptions(req));
       res.status(200).json({
         success: true,
