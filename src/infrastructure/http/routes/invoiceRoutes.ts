@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { authMiddleware, optionalAuthMiddleware } from "../middlewares/authMiddleware.js";
+import { publicLookupRateLimiter } from "../middlewares/rateLimiter.js";
 import { roleMiddleware } from "../middlewares/roleMiddleware.js";
 import { validateRequest } from "../middlewares/validateRequest.js";
 import { offlinePaymentSchema } from "../schemas/paymentSchema.js";
@@ -40,6 +41,7 @@ router.get(
 
 router.get(
   "/student/:studentNumber",
+  publicLookupRateLimiter,
   optionalAuthMiddleware,
   invoiceController.getStudentInvoices.bind(invoiceController)
 );
