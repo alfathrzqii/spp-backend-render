@@ -47,6 +47,15 @@ enum PaymentMethod {
   CASH
   MIDTRANS
   TRANSFER
+  DOKU
+}
+
+enum PaymentOrderStatus {
+  PENDING
+  PAID
+  EXPIRED
+  FAILED
+  CANCELED
 }
 
 // ==========================================
@@ -127,6 +136,7 @@ model Student {
   schoolUnit              SchoolUnit  @relation(fields: [schoolUnitId], references: [id], onDelete: Restrict)
   parent                  User        @relation("ParentToStudents", fields: [parentId], references: [id], onDelete: Restrict)
   invoices                Invoice[]
+  paymentOrders           PaymentOrder[]
   sdExtracurriculars      SdExtracurricular[] @relation("StudentSdExtracurriculars")
 
   @@index([schoolUnitId, className])
@@ -163,8 +173,9 @@ model Invoice {
   midtransOrderId String?       @unique @map("midtrans_order_id") @db.VarChar(255)
 
   // Relasi
-  student      Student       @relation(fields: [studentId], references: [id], onDelete: Restrict)
-  transactions Transaction[]
+  student           Student            @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  transactions      Transaction[]
+  paymentOrderItems PaymentOrderItem[]
 
   // Composite Unique Key: Mencegah tagihan ganda untuk jenis, bulan, dan tahun yang sama pada siswa yang sama
   @@unique([studentId, month, year, invoiceType], name: "uq_student_billing_period")
@@ -270,6 +281,45 @@ model FulldayTariff {
 
   @@unique([schoolUnitId, enrollmentYear], name: "uq_fullday_school_unit_enrollment_year")
   @@map("fullday_tariffs")
+}
+
+model PaymentOrder {
+  id             Int                @id @default(autoincrement())
+  orderId        String             @unique @map("order_id") @db.VarChar(100)
+  provider       String             @default("DOKU") @db.VarChar(30)
+  studentId      Int                @map("student_id")
+  paymentMethod  String             @map("payment_method") @db.VarChar(50)
+  expectedAmount Int                @map("expected_amount")
+  paidAmount     Int?               @map("paid_amount")
+  status         PaymentOrderStatus @default(PENDING)
+  paymentUrl     String?            @map("payment_url") @db.Text
+  paymentCode    String?            @map("payment_code") @db.Text
+  gatewayRefId   String?            @map("gateway_ref_id") @db.VarChar(150)
+  expiredAt      DateTime?          @map("expired_at") @db.Timestamptz(3)
+  paidAt         DateTime?          @map("paid_at") @db.Timestamptz(3)
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  student Student            @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  items   PaymentOrderItem[]
+
+  @@index([studentId, status])
+  @@index([status, createdAt])
+  @@map("payment_orders")
+}
+
+model PaymentOrderItem {
+  id             Int @id @default(autoincrement())
+  paymentOrderId Int @map("payment_order_id")
+  invoiceId      Int @map("invoice_id")
+  amount         Int
+
+  paymentOrder PaymentOrder @relation(fields: [paymentOrderId], references: [id], onDelete: Cascade)
+  invoice      Invoice      @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  @@unique([paymentOrderId, invoiceId], name: "uq_payment_order_invoice")
+  @@index([invoiceId])
+  @@map("payment_order_items")
 }
 
 
