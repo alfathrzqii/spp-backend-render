@@ -208,7 +208,14 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
         include: {
           student: {
             include: {
-              parent: true,
+              parent: {
+                select: {
+                  id: true,
+                  name: true,
+                  email: true,
+                  phoneNumber: true,
+                },
+              },
             },
           },
           transactions: true,

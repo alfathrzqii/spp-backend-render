@@ -68,6 +68,11 @@ export class CreateStudentUseCase {
       | undefined;
 
     if (existingParent) {
+      if (existingParent.role !== "PARENT") {
+        throw new BadRequestError(
+          "Nomor HP tersebut sudah terdaftar pada akun staf/admin dan tidak dapat ditautkan sebagai wali murid"
+        );
+      }
       parentId = existingParent.id;
     } else {
       const passwordHash = await this.passwordHasher.hash("parent123");

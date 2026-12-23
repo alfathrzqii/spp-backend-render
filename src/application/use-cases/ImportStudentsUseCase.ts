@@ -123,6 +123,15 @@ export class ImportStudentsUseCase {
           throw new Error(`Akses ditolak: Baris ${index + 1} berada pada unit yang berbeda dari kewenangan Anda`);
         }
 
+        if (user.role === "UNIT_ADMIN") {
+          const existingStudent = await this.studentRepository.findByStudentNumber(studentNumber);
+          if (existingStudent && existingStudent.schoolUnitId !== user.schoolUnitId) {
+            throw new Error(
+              `Akses ditolak: NIS ${studentNumber} sudah terdaftar pada unit sekolah lain`
+            );
+          }
+        }
+
         // Ensure school unit exists in master data to avoid FK constraint errors
         await this.schoolUnitRepository.ensureExists(schoolUnitId, unitName);
 
