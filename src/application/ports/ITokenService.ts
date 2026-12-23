@@ -5,6 +5,9 @@ export interface TokenPayload {
   email: string;
   role: Role;
   schoolUnitId: number | null;
+  sessionStartedAt?: number | undefined;
+  iat?: number | undefined;
+  exp?: number | undefined;
 }
 
 export interface ITokenService {

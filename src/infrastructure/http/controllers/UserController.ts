@@ -5,6 +5,7 @@ import type { UpdateUserUseCase } from "../../../application/use-cases/UpdateUse
 import type { DeleteUserUseCase } from "../../../application/use-cases/DeleteUserUseCase.js";
 import type { Role } from "../../../domain/enums/Role.js";
 import { logActivity } from "../../utils/activityLogger.js";
+import { revokeUserSessions } from "../../services/SessionRevocationStore.js";
 
 export class UserController {
   constructor(
@@ -82,6 +83,10 @@ export class UserController {
         className,
       });
 
+      if (password || role !== undefined || schoolUnitId !== undefined) {
+        revokeUserSessions(userId);
+      }
+
       if (req.user) {
         await logActivity(
           req.user.id,
@@ -112,6 +117,7 @@ export class UserController {
       const currentUserId = req.user!.id;
 
       const deletedUser = await this.deleteUserUseCase.execute(userId, currentUserId);
+      revokeUserSessions(userId);
 
       if (req.user) {
         await logActivity(
