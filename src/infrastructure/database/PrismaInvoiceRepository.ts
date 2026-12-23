@@ -392,25 +392,31 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
   }
 
   async delete(id: number): Promise<void> {
-    const invoice = await this.prisma.invoice.findUnique({
-      where: { id },
-    });
+    await this.prisma.$transaction(async (tx) => {
+      const lockedRows = await tx.$queryRaw<Array<{ id: number; status: string }>>`
+        SELECT id, status::text AS status
+        FROM invoices
+        WHERE id = ${id}
+        FOR UPDATE
+      `;
+      const invoice = lockedRows[0];
 
-    if (!invoice) return;
+      if (!invoice) return;
 
-    if (invoice.status === "PAID") {
-      throw new BadRequestError(
-        "Tidak dapat menghapus tagihan yang sudah berstatus LUNAS (PAID). Silakan ubah status menjadi Belum Lunas terlebih dahulu jika ingin menghapus."
-      );
-    }
+      if (invoice.status === "PAID") {
+        throw new BadRequestError(
+          "Tidak dapat menghapus tagihan yang sudah berstatus LUNAS (PAID). Silakan ubah status menjadi Belum Lunas terlebih dahulu jika ingin menghapus."
+        );
+      }
 
-    // Hapus transaksi kasir terkait sebelum menghapus invoice
-    await this.prisma.transaction.deleteMany({
-      where: { invoiceId: id },
-    });
+      // Hapus transaksi kasir terkait sebelum menghapus invoice secara atomik
+      await tx.transaction.deleteMany({
+        where: { invoiceId: id },
+      });
 
-    await this.prisma.invoice.delete({
-      where: { id },
+      await tx.invoice.delete({
+        where: { id },
+      });
     });
   }
 
@@ -605,10 +611,15 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
   }
 
   async deletePendingByStudentId(studentId: number): Promise<void> {
+    // Hanya hapus tagihan PENDING yang belum memiliki riwayat transaksi cicilan
+    // agar transaksi cicilan tidak menjadi yatim (invoiceId = null) saat siswa dibatalkan
     await this.prisma.invoice.deleteMany({
       where: {
         studentId,
         status: "PENDING" as any,
+        transactions: {
+          none: {},
+        },
       },
     });
   }
