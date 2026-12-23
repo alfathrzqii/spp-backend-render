@@ -49,9 +49,14 @@ describe('ProcessOfflinePaymentUseCase', () => {
     expect(result).toEqual({
       invoiceId: 100,
       studentId: 1,
+      invoiceType: InvoiceType.SPP,
       month: 8,
       year: 2026,
       amountPaid: amountToPay,
+      invoiceAmount: amountToPay,
+      totalPaid: amountToPay,
+      remainingAmount: 0,
+      status: InvoiceStatus.PAID,
       transactionId: 200,
     });
 
@@ -128,6 +133,45 @@ describe('ProcessOfflinePaymentUseCase', () => {
     await expect(processOfflinePaymentUseCase.execute(input)).rejects.toThrow(
       'Gagal: Master tarif SPP untuk angkatan siswa ini belum dikonfigurasi'
     );
+  });
+
+  it('should return PENDING status and remainingAmount for partial installment payment', async () => {
+    mockInvoiceRepository.findByUniqueComposite.mockResolvedValue(null);
+    mockStudentRepository.findById.mockResolvedValue(mockStudent);
+    mockSppTariffRepository.findByUnitAndYear.mockResolvedValue(mockTariff);
+
+    const mockResult = {
+      invoice: {
+        id: 101,
+        studentId: 1,
+        invoiceType: InvoiceType.SPP,
+        month: 8,
+        year: 2026,
+        amount: 450000,
+        status: InvoiceStatus.PENDING,
+      },
+      transaction: { id: 201, amount: 200000 },
+    };
+    mockInvoiceRepository.createOfflinePayment.mockResolvedValue(mockResult as any);
+
+    const result = await processOfflinePaymentUseCase.execute({
+      ...input,
+      paymentAmount: 200000,
+    });
+
+    expect(result).toEqual({
+      invoiceId: 101,
+      studentId: 1,
+      invoiceType: InvoiceType.SPP,
+      month: 8,
+      year: 2026,
+      amountPaid: 200000,
+      invoiceAmount: 450000,
+      totalPaid: 200000,
+      remainingAmount: 250000,
+      status: InvoiceStatus.PENDING,
+      transactionId: 201,
+    });
   });
 
   it('should throw error if billing period is before enrollment or before July 2026', async () => {

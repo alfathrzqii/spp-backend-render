@@ -233,12 +233,26 @@ export class ProcessOfflinePaymentUseCase {
       existingInvoice?.id
     );
 
+    const invoiceAmount = result.invoice.amount ?? targetInvoiceAmount;
+    const status = result.invoice.status ?? finalStatus;
+    const totalPaid =
+      status === InvoiceStatus.PAID
+        ? invoiceAmount
+        : Math.min(invoiceAmount, currentPaid + result.transaction.amount);
+    const remainingAmountAfterTx =
+      status === InvoiceStatus.PAID ? 0 : Math.max(0, invoiceAmount - totalPaid);
+
     return {
       invoiceId: result.invoice.id,
       studentId: result.invoice.studentId,
+      invoiceType: result.invoice.invoiceType ?? invoiceType,
       month: result.invoice.month,
       year: result.invoice.year,
       amountPaid: result.transaction.amount,
+      invoiceAmount,
+      totalPaid,
+      remainingAmount: remainingAmountAfterTx,
+      status,
       transactionId: result.transaction.id,
     };
   }
