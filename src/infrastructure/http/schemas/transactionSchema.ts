@@ -14,6 +14,24 @@ export const createTransactionSchema = z.object({
       .int()
       .positive({ message: "Nominal harus bilangan bulat positif" }),
     description: z.string().optional(),
-    schoolUnitId: z.number().int().optional(),
+    schoolUnitId: z.number().int().positive().optional(),
+  }),
+});
+
+export const updateTransactionSchema = z.object({
+  params: z.object({
+    id: z.string().regex(/^\d+$/, { message: "ID transaksi harus berupa angka bulat positif" }),
+  }),
+  body: z.object({
+    type: z.enum(["INCOME", "EXPENSE"]).optional(),
+    categoryId: z.number().int().positive().optional(),
+    paymentMethod: z.enum(["CASH", "TRANSFER", "MIDTRANS"]).optional(),
+    amount: z
+      .number()
+      .int({ message: "Nominal harus bilangan bulat" })
+      .positive({ message: "Nominal harus bilangan bulat positif" })
+      .optional(),
+    description: z.string().optional(),
+    schoolUnitId: z.number().int().positive().optional(),
   }),
 });
