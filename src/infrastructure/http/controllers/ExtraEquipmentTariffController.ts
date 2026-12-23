@@ -1,8 +1,9 @@
 import type { Request, Response, NextFunction } from "express";
-import { CreateExtraEquipmentTariffUseCase } from "../../../application/use-cases/CreateExtraEquipmentTariffUseCase.js";
-import { GetExtraEquipmentTariffsUseCase } from "../../../application/use-cases/GetExtraEquipmentTariffsUseCase.js";
-import { UpdateExtraEquipmentTariffUseCase } from "../../../application/use-cases/UpdateExtraEquipmentTariffUseCase.js";
-import { DeleteExtraEquipmentTariffUseCase } from "../../../application/use-cases/DeleteExtraEquipmentTariffUseCase.js";
+import type { CreateExtraEquipmentTariffUseCase } from "../../../application/use-cases/CreateExtraEquipmentTariffUseCase.js";
+import type { GetExtraEquipmentTariffsUseCase } from "../../../application/use-cases/GetExtraEquipmentTariffsUseCase.js";
+import type { UpdateExtraEquipmentTariffUseCase } from "../../../application/use-cases/UpdateExtraEquipmentTariffUseCase.js";
+import type { DeleteExtraEquipmentTariffUseCase } from "../../../application/use-cases/DeleteExtraEquipmentTariffUseCase.js";
+import { ForbiddenError } from "../../../domain/errors/AppError.js";
 import { logActivity } from "../../utils/activityLogger.js";
 
 export class ExtraEquipmentTariffController {
@@ -67,10 +68,18 @@ export class ExtraEquipmentTariffController {
 
   async getAll(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { schoolUnitId } = req.query;
-      const filter = schoolUnitId
-        ? { schoolUnitId: Number(schoolUnitId) }
-        : undefined;
+      let filter: { schoolUnitId?: number } | undefined;
+      if (req.user?.role === "UNIT_ADMIN") {
+        if (!req.user.schoolUnitId) {
+          throw new ForbiddenError("Akses ditolak: Unit sekolah akun belum dikonfigurasi");
+        }
+        filter = { schoolUnitId: req.user.schoolUnitId };
+      } else if (req.query.schoolUnitId) {
+        const parsed = Number(req.query.schoolUnitId);
+        if (Number.isInteger(parsed) && parsed > 0) {
+          filter = { schoolUnitId: parsed };
+        }
+      }
       const result = await this.getUseCase.execute(filter);
 
       res.status(200).json({

@@ -1,8 +1,9 @@
 import type { Request, Response, NextFunction } from "express";
-import { CreateSppTariffUseCase } from "../../../application/use-cases/CreateSppTariffUseCase.js";
-import { GetSppTariffsUseCase } from "../../../application/use-cases/GetSppTariffsUseCase.js";
-import { UpdateSppTariffUseCase } from "../../../application/use-cases/UpdateSppTariffUseCase.js";
-import { DeleteSppTariffUseCase } from "../../../application/use-cases/DeleteSppTariffUseCase.js";
+import type { CreateSppTariffUseCase } from "../../../application/use-cases/CreateSppTariffUseCase.js";
+import type { GetSppTariffsUseCase } from "../../../application/use-cases/GetSppTariffsUseCase.js";
+import type { UpdateSppTariffUseCase } from "../../../application/use-cases/UpdateSppTariffUseCase.js";
+import type { DeleteSppTariffUseCase } from "../../../application/use-cases/DeleteSppTariffUseCase.js";
+import { ForbiddenError } from "../../../domain/errors/AppError.js";
 import { logActivity } from "../../utils/activityLogger.js";
 
 export class SppTariffController {
@@ -49,10 +50,18 @@ export class SppTariffController {
 
   async getAll(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { schoolUnitId } = req.query;
-      const filter = schoolUnitId
-        ? { schoolUnitId: Number(schoolUnitId) }
-        : undefined;
+      let filter: { schoolUnitId?: number } | undefined;
+      if (req.user?.role === "UNIT_ADMIN") {
+        if (!req.user.schoolUnitId) {
+          throw new ForbiddenError("Akses ditolak: Unit sekolah akun belum dikonfigurasi");
+        }
+        filter = { schoolUnitId: req.user.schoolUnitId };
+      } else if (req.query.schoolUnitId) {
+        const parsed = Number(req.query.schoolUnitId);
+        if (Number.isInteger(parsed) && parsed > 0) {
+          filter = { schoolUnitId: parsed };
+        }
+      }
       const result = await this.getSppTariffsUseCase.execute(filter);
 
       res.status(200).json({

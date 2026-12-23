@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import type { PrismaClient } from "@prisma/client";
 import defaultPrisma from "./prisma.js";
 import { FulldayTariff } from "../../domain/entities/FulldayTariff.js";
@@ -49,8 +50,12 @@ export class PrismaFulldayTariffRepository implements IFulldayTariffRepository {
     return raw ? this.mapToDomain(raw) : null;
   }
 
-  async findAll(): Promise<FulldayTariff[]> {
+  async findAll(filter?: { schoolUnitId?: number }): Promise<FulldayTariff[]> {
+    const where = filter?.schoolUnitId !== undefined
+      ? { schoolUnitId: filter.schoolUnitId }
+      : undefined;
     const list = await (this.prisma as any).fulldayTariff.findMany({
+      ...(where ? { where } : {}),
       orderBy: [{ schoolUnitId: "asc" }, { enrollmentYear: "desc" }],
     });
     return list.map((item: any) => this.mapToDomain(item));
@@ -70,8 +75,11 @@ export class PrismaFulldayTariffRepository implements IFulldayTariffRepository {
         where: { id },
       });
       return true;
-    } catch {
-      return false;
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+        return false;
+      }
+      throw error;
     }
   }
 }
