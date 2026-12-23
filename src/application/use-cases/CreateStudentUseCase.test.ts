@@ -145,4 +145,61 @@ describe('CreateStudentUseCase', () => {
     );
     expect(result).toBeDefined();
   });
+
+  it('should use DDMMYYYY from birthDate as default parent password when provided', async () => {
+    mockStudentRepository.findByStudentNumber.mockResolvedValue(null);
+    mockSppTariffRepository.findByUnitAndYear.mockResolvedValue(mockTariff);
+    mockUserRepository.findByPhoneNumber.mockResolvedValue(null);
+    mockPasswordHasher.hash.mockResolvedValue('hashedBirthDate');
+
+    const expectedStudent = new Student(
+      2,
+      studentData.studentNumber,
+      studentData.name,
+      studentData.className,
+      studentData.schoolUnitId,
+      11,
+      studentData.enrollmentYear,
+      studentData.discountAmount
+    );
+    mockStudentRepository.create.mockResolvedValue(expectedStudent);
+
+    await createStudentUseCase.execute({
+      ...studentData,
+      birthDate: '2015-08-17',
+    });
+
+    expect(mockPasswordHasher.hash).toHaveBeenCalledWith('17082015');
+  });
+
+  it('should pad single-digit day/month in DD/MM/YYYY birthDate and fallback to parent123 when empty', async () => {
+    mockStudentRepository.findByStudentNumber.mockResolvedValue(null);
+    mockSppTariffRepository.findByUnitAndYear.mockResolvedValue(mockTariff);
+    mockUserRepository.findByPhoneNumber.mockResolvedValue(null);
+    mockPasswordHasher.hash.mockResolvedValue('hashedPassword');
+    mockStudentRepository.create.mockResolvedValue(
+      new Student(3, studentData.studentNumber, studentData.name, studentData.className, 1, 12, 2023, 0)
+    );
+
+    await createStudentUseCase.execute({
+      ...studentData,
+      birthDate: '5/7/2016',
+    });
+    expect(mockPasswordHasher.hash).toHaveBeenCalledWith('05072016');
+
+    vi.clearAllMocks();
+    mockStudentRepository.findByStudentNumber.mockResolvedValue(null);
+    mockSppTariffRepository.findByUnitAndYear.mockResolvedValue(mockTariff);
+    mockUserRepository.findByPhoneNumber.mockResolvedValue(null);
+    mockPasswordHasher.hash.mockResolvedValue('hashedFallback');
+    mockStudentRepository.create.mockResolvedValue(
+      new Student(4, studentData.studentNumber, studentData.name, studentData.className, 1, 13, 2023, 0)
+    );
+
+    await createStudentUseCase.execute({
+      ...studentData,
+      birthDate: '   ',
+    });
+    expect(mockPasswordHasher.hash).toHaveBeenCalledWith('parent123');
+  });
 });
