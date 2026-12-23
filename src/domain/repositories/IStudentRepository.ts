@@ -101,5 +101,11 @@ export interface IStudentRepository {
     parentEmail?: string;
     parentPasswordHash: string;
   }): Promise<{ student: Student; createdParent: boolean }>;
+  countActiveByUnitAndYear(
+    schoolUnitId: number,
+    enrollmentYear: number,
+    options?: { isFullday?: boolean }
+  ): Promise<number>;
+  countActiveBySdExtracurricularId(sdExtracurricularId: number): Promise<number>;
 }
 

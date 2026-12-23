@@ -488,5 +488,32 @@ export class PrismaStudentRepository implements IStudentRepository {
       };
     });
   }
+
+  async countActiveByUnitAndYear(
+    schoolUnitId: number,
+    enrollmentYear: number,
+    options?: { isFullday?: boolean }
+  ): Promise<number> {
+    const where: any = {
+      schoolUnitId,
+      enrollmentYear,
+      status: "ACTIVE",
+    };
+    if (options?.isFullday !== undefined) {
+      where.isFullday = options.isFullday;
+    }
+    return this.prisma.student.count({ where });
+  }
+
+  async countActiveBySdExtracurricularId(sdExtracurricularId: number): Promise<number> {
+    return this.prisma.student.count({
+      where: {
+        status: "ACTIVE",
+        sdExtracurriculars: {
+          some: { id: sdExtracurricularId },
+        },
+      },
+    });
+  }
 }
 
