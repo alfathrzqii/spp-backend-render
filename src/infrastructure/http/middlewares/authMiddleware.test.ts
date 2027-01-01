@@ -23,8 +23,11 @@ describe("createAuthMiddlewares", () => {
 
   beforeEach(() => {
     tokenService = {
-      generateToken: vi.fn().mockReturnValue("refreshed-token"),
+      generateToken: vi.fn().mockReturnValue("new-token"),
       verifyToken: vi.fn(),
+      generateOpaqueToken: vi.fn(),
+      hashOpaqueToken: vi.fn(),
+      generateFamilyId: vi.fn(),
     };
     userRepository = {
       findByEmail: vi.fn(),
@@ -33,7 +36,9 @@ describe("createAuthMiddlewares", () => {
       findAll: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
+      incrementTokenVersion: vi.fn(),
       delete: vi.fn(),
+      countStudentsByParentId: vi.fn(),
     };
     next = vi.fn();
   });
@@ -49,18 +54,19 @@ describe("createAuthMiddlewares", () => {
     expect(next).not.toHaveBeenCalled();
   });
 
-  it("attaches req.user and slides session cookie when token and DB user match", async () => {
+  it("attaches req.user without sliding cookie on every request when tokenVersion and DB user match", async () => {
     const nowSec = Math.floor(Date.now() / 1000);
     vi.mocked(tokenService.verifyToken).mockReturnValue({
       id: 7,
       email: "admin@aluswah.sch.id",
       role: Role.UNIT_ADMIN,
       schoolUnitId: 3,
+      tokenVersion: 2,
       iat: nowSec - 60,
       sessionStartedAt: nowSec - 600,
     });
     vi.mocked(userRepository.findById).mockResolvedValue(
-      new User(7, "Admin SD", "admin@aluswah.sch.id", "0812", "hash", Role.UNIT_ADMIN, 3, null)
+      new User(7, "Admin SD", "admin@aluswah.sch.id", "0812", "hash", Role.UNIT_ADMIN, 3, null, 2, false)
     );
 
     const { authMiddleware } = createAuthMiddlewares(tokenService, userRepository);
@@ -76,8 +82,34 @@ describe("createAuthMiddlewares", () => {
       schoolUnitId: 3,
       className: null,
     });
-    expect(res.cookie).toHaveBeenCalledWith("token", "refreshed-token", expect.any(Object));
+    expect(res.cookie).not.toHaveBeenCalled();
     expect(next).toHaveBeenCalledOnce();
+  });
+
+  it("rejects when tokenVersion in JWT is stale compared to DB (persistent revocation)", async () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    vi.mocked(tokenService.verifyToken).mockReturnValue({
+      id: 7,
+      email: "admin@aluswah.sch.id",
+      role: Role.UNIT_ADMIN,
+      schoolUnitId: 3,
+      tokenVersion: 1,
+      iat: nowSec - 10,
+      sessionStartedAt: nowSec - 10,
+    });
+    vi.mocked(userRepository.findById).mockResolvedValue(
+      new User(7, "Admin SD", "admin@aluswah.sch.id", "0812", "hash", Role.UNIT_ADMIN, 3, null, 2, false)
+    );
+
+    const { authMiddleware } = createAuthMiddlewares(tokenService, userRepository);
+    const req = { cookies: { token: "revoked-version-token" }, headers: {} } as unknown as Request;
+    const res = createMockRes();
+
+    await authMiddleware(req, res, next);
+
+    expect(res.clearCookie).toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(401);
+    expect(next).not.toHaveBeenCalled();
   });
 
   it("rejects session exceeding 12-hour absolute timeout", async () => {
@@ -87,6 +119,7 @@ describe("createAuthMiddlewares", () => {
       email: "admin@aluswah.sch.id",
       role: Role.SUPER_ADMIN,
       schoolUnitId: null,
+      tokenVersion: 0,
       iat: nowSec - 60,
       sessionStartedAt: nowSec - 13 * 3600,
     });
@@ -110,11 +143,12 @@ describe("createAuthMiddlewares", () => {
       email: "admin@aluswah.sch.id",
       role: Role.UNIT_ADMIN,
       schoolUnitId: 3,
+      tokenVersion: 0,
       iat: nowSec - 10,
       sessionStartedAt: nowSec - 10,
     });
     vi.mocked(userRepository.findById).mockResolvedValue(
-      new User(7, "Admin KB", "admin@aluswah.sch.id", "0812", "hash", Role.UNIT_ADMIN, 1, null)
+      new User(7, "Admin KB", "admin@aluswah.sch.id", "0812", "hash", Role.UNIT_ADMIN, 1, null, 0, false)
     );
 
     const { authMiddleware } = createAuthMiddlewares(tokenService, userRepository);

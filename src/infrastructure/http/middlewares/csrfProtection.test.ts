@@ -88,4 +88,21 @@ describe("csrfProtection", () => {
 
     expect(next).toHaveBeenCalledWith();
   });
+
+  it("blocks cross-site POST /api/auth/refresh carrying only refresh_token cookie from disallowed Origin", () => {
+    const req = {
+      method: "POST",
+      originalUrl: "/api/auth/refresh",
+      cookies: { refresh_token: "opaque-refresh" },
+      headers: {
+        "content-type": "application/json",
+        origin: "https://evil.example.com",
+      },
+    } as unknown as Request;
+    const next = vi.fn() as NextFunction;
+
+    csrfProtection(req, {} as Response, next);
+
+    expect(next).toHaveBeenCalledWith(expect.any(ForbiddenError));
+  });
 });

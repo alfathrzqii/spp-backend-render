@@ -7,6 +7,7 @@ import { PrismaPaymentOrderRepository } from "./PrismaPaymentOrderRepository.js"
 import { PrismaUserRepository } from "./PrismaUserRepository.js";
 import { PrismaActivityLogRepository } from "./PrismaActivityLogRepository.js";
 import { PrismaFulldayTariffRepository } from "./PrismaFulldayTariffRepository.js";
+import { PrismaRefreshTokenRepository } from "./PrismaRefreshTokenRepository.js";
 import { errorHandler } from "../http/middlewares/errorHandler.js";
 import { parseWibDateRange } from "../../domain/services/WibDateHelper.js";
 import {
@@ -38,6 +39,7 @@ describe.runIf(Boolean(INTEGRATION_URL))("PostgreSQL 17 Repository Integration T
   const userRepo = new PrismaUserRepository();
   const activityLogRepo = new PrismaActivityLogRepository();
   const fulldayTariffRepo = new PrismaFulldayTariffRepository();
+  const refreshTokenRepo = new PrismaRefreshTokenRepository();
 
   let unitSdId: number;
   let adminUserId: number;
@@ -79,6 +81,7 @@ describe.runIf(Boolean(INTEGRATION_URL))("PostgreSQL 17 Repository Integration T
 
   afterAll(async () => {
     if (INTEGRATION_URL) {
+      await prisma.refreshToken.deleteMany({});
       await prisma.paymentOrderItem.deleteMany({});
       await prisma.paymentOrder.deleteMany({});
       await prisma.transaction.deleteMany({});
@@ -435,5 +438,41 @@ describe.runIf(Boolean(INTEGRATION_URL))("PostgreSQL 17 Repository Integration T
     expect(await fulldayTariffRepo.delete(tariff.id)).toBe(true);
     // Real Prisma 7 P2025 error caught and converted to false
     expect(await fulldayTariffRepo.delete(9999999)).toBe(false);
+  });
+
+  it("PrismaRefreshTokenRepository and PrismaUserRepository persist tokenVersion, rotation, and family revocation", async () => {
+    const initialUser = await userRepo.findById(adminUserId);
+    expect(initialUser?.tokenVersion).toBe(0);
+    expect(initialUser?.mustChangePassword).toBe(false);
+
+    const expiresAt = new Date(Date.now() + 12 * 3600 * 1000);
+    const t1 = await refreshTokenRepo.create({
+      tokenHash: "a".repeat(64),
+      familyId: "fam-pg-1",
+      userId: adminUserId,
+      expiresAt,
+      ipAddress: "127.0.0.1",
+      userAgent: "Vitest",
+    });
+    const t2 = await refreshTokenRepo.create({
+      tokenHash: "b".repeat(64),
+      familyId: "fam-pg-1",
+      userId: adminUserId,
+      expiresAt,
+    });
+
+    const found = await refreshTokenRepo.findByTokenHash("a".repeat(64));
+    expect(found?.id).toBe(t1.id);
+    expect(found?.revokedAt).toBeNull();
+
+    await refreshTokenRepo.revokeFamily("fam-pg-1");
+    expect((await refreshTokenRepo.findByTokenHash("a".repeat(64)))?.revokedAt).not.toBeNull();
+    expect((await refreshTokenRepo.findByTokenHash("b".repeat(64)))?.revokedAt).not.toBeNull();
+    expect(t2.familyId).toBe("fam-pg-1");
+
+    const nextVersion = await userRepo.incrementTokenVersion(adminUserId);
+    expect(nextVersion).toBe(1);
+    const reloaded = await userRepo.findById(adminUserId);
+    expect(reloaded?.tokenVersion).toBe(1);
   });
 });

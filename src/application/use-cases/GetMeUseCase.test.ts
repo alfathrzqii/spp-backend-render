@@ -37,6 +37,7 @@ describe("GetMeUseCase", () => {
       role: Role.WALI_KELAS,
       schoolUnitId: 3,
       className: "1A",
+      mustChangePassword: false,
     });
   });
 
