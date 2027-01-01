@@ -60,6 +60,8 @@ export class ImportStudentsUseCase {
     let successCount = 0;
     let failedCount = 0;
     const errors: string[] = [];
+    const passwordHashCache = new Map<string, string>();
+    const ensuredUnitIds = new Set<number>();
 
     for (let index = 0; index < rows.length; index++) {
       const row = rows[index]!;
@@ -109,11 +111,18 @@ export class ImportStudentsUseCase {
           }
         }
 
-        // Ensure school unit exists in master data to avoid FK constraint errors
-        await this.schoolUnitRepository.ensureExists(schoolUnitId, unitName);
+        // Ensure school unit exists in master data once per unit per batch
+        if (!ensuredUnitIds.has(schoolUnitId)) {
+          await this.schoolUnitRepository.ensureExists(schoolUnitId, unitName);
+          ensuredUnitIds.add(schoolUnitId);
+        }
 
         const defaultPassword = formatBirthDateToDefaultPassword(birthDate);
-        const passwordHash = await this.passwordHasher.hash(defaultPassword);
+        let passwordHash = passwordHashCache.get(defaultPassword);
+        if (!passwordHash) {
+          passwordHash = await this.passwordHasher.hash(defaultPassword);
+          passwordHashCache.set(defaultPassword, passwordHash);
+        }
 
         await this.studentRepository.importStudentWithParent({
           studentNumber,

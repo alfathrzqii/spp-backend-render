@@ -16,7 +16,7 @@ export interface IFulldayTariffRepository {
   create(data: CreateFulldayTariffDTO): Promise<FulldayTariff>;
   findById(id: number): Promise<FulldayTariff | null>;
   findByUnitAndYear(schoolUnitId: number, enrollmentYear: number): Promise<FulldayTariff | null>;
-  findAll(): Promise<FulldayTariff[]>;
+  findAll(filter?: { schoolUnitId?: number }): Promise<FulldayTariff[]>;
   update(id: number, data: UpdateFulldayTariffDTO): Promise<FulldayTariff>;
   delete(id: number): Promise<boolean>;
 }
