@@ -5,7 +5,9 @@ export interface TokenPayload {
   email: string;
   role: Role;
   schoolUnitId: number | null;
+  tokenVersion?: number | undefined;
   sessionStartedAt?: number | undefined;
+  jti?: string | undefined;
   iat?: number | undefined;
   exp?: number | undefined;
 }
@@ -13,4 +15,7 @@ export interface TokenPayload {
 export interface ITokenService {
   generateToken(payload: TokenPayload): string;
   verifyToken(token: string): TokenPayload;
+  generateOpaqueToken(): { rawToken: string; tokenHash: string };
+  hashOpaqueToken(rawToken: string): string;
+  generateFamilyId(): string;
 }

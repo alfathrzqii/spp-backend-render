@@ -21,6 +21,9 @@ import type { PakasirController } from "./controllers/PakasirController.js";
 import type { PaymentGatewayController } from "./controllers/PaymentGatewayController.js";
 
 import { LoginUseCase } from "../../application/use-cases/LoginUseCase.js";
+import { CreateSessionUseCase } from "../../application/use-cases/CreateSessionUseCase.js";
+import { RefreshSessionUseCase } from "../../application/use-cases/RefreshSessionUseCase.js";
+import { LogoutUseCase } from "../../application/use-cases/LogoutUseCase.js";
 import { GetMeUseCase } from "../../application/use-cases/GetMeUseCase.js";
 import { CreateStudentUseCase } from "../../application/use-cases/CreateStudentUseCase.js";
 import { GetStudentsUseCase } from "../../application/use-cases/GetStudentsUseCase.js";
@@ -35,6 +38,7 @@ import type { GetClassRecapUseCase } from "../../application/use-cases/GetClassR
 import type { GetStudentInvoicesUseCase } from "../../application/use-cases/GetStudentInvoicesUseCase.js";
 
 import type { IUserRepository } from "../../domain/repositories/IUserRepository.js";
+import type { IRefreshTokenRepository, RefreshTokenRecord } from "../../domain/repositories/IRefreshTokenRepository.js";
 import type { IStudentRepository } from "../../domain/repositories/IStudentRepository.js";
 import type { ISppTariffRepository } from "../../domain/repositories/ISppTariffRepository.js";
 import type { IInvoiceRepository } from "../../domain/repositories/IInvoiceRepository.js";
@@ -59,24 +63,17 @@ describe("HTTP Pipeline Integration Tests (Supertest)", () => {
 
   const tokenService = new TokenService();
   let app: express.Express;
-
-  const usersById: Record<number, User> = {
-    1: new User(1, "Super Admin", "super@aluswah.id", "081000", "hash", Role.SUPER_ADMIN, null, null),
-    2: new User(2, "Admin SD", "adminsd@aluswah.id", "081002", "hash", Role.UNIT_ADMIN, 3, null),
-    3: new User(3, "Wali 1A", "wali1a@aluswah.id", "081003", "hash", Role.WALI_KELAS, 3, "1A"),
-    4: new User(4, "Orang Tua", "ortu@aluswah.id", "081004", "hash", Role.PARENT, null, null),
-  };
-
-  let cookieSeq = 0;
+  let refreshStore: RefreshTokenRecord[];
+  let usersById: Record<number, User>;
 
   function makeCookieFor(user: User): string {
-    cookieSeq += 1;
     const token = tokenService.generateToken({
       id: user.id,
       email: user.email,
       role: user.role,
       schoolUnitId: user.schoolUnitId,
-      sessionStartedAt: Math.floor(Date.now() / 1000) - cookieSeq,
+      tokenVersion: user.tokenVersion,
+      sessionStartedAt: Math.floor(Date.now() / 1000),
     });
     return `token=${token}`;
   }
@@ -85,18 +82,88 @@ describe("HTTP Pipeline Integration Tests (Supertest)", () => {
     vi.clearAllMocks();
     delete process.env["ONLINE_PAYMENT_ENABLED"];
 
+    refreshStore = [];
+    usersById = {
+      1: new User(1, "Super Admin", "super@aluswah.id", "081000", "hash", Role.SUPER_ADMIN, null, null, 0, false),
+      2: new User(2, "Admin SD", "adminsd@aluswah.id", "081002", "hash", Role.UNIT_ADMIN, 3, null, 0, false),
+      3: new User(3, "Wali 1A", "wali1a@aluswah.id", "081003", "hash", Role.WALI_KELAS, 3, "1A", 0, false),
+      4: new User(4, "Orang Tua", "ortu@aluswah.id", "081004", "hash", Role.PARENT, null, null, 0, false),
+    };
+
+    const refreshTokenRepo: IRefreshTokenRepository = {
+      async create(data) {
+        const rec: RefreshTokenRecord = {
+          id: refreshStore.length + 1,
+          tokenHash: data.tokenHash,
+          familyId: data.familyId,
+          userId: data.userId,
+          expiresAt: data.expiresAt,
+          revokedAt: null,
+          createdAt: new Date(),
+          ipAddress: data.ipAddress ?? null,
+          userAgent: data.userAgent ?? null,
+        };
+        refreshStore.push(rec);
+        return rec;
+      },
+      async findByTokenHash(tokenHash) {
+        return refreshStore.find((r) => r.tokenHash === tokenHash) ?? null;
+      },
+      async revokeById(id) {
+        const r = refreshStore.find((x) => x.id === id);
+        if (r && !r.revokedAt) r.revokedAt = new Date();
+      },
+      async revokeByTokenHash(tokenHash) {
+        const r = refreshStore.find((x) => x.tokenHash === tokenHash);
+        if (r && !r.revokedAt) r.revokedAt = new Date();
+      },
+      async revokeFamily(familyId) {
+        for (const r of refreshStore) {
+          if (r.familyId === familyId && !r.revokedAt) r.revokedAt = new Date();
+        }
+      },
+      async revokeAllForUser(userId) {
+        for (const r of refreshStore) {
+          if (r.userId === userId && !r.revokedAt) r.revokedAt = new Date();
+        }
+      },
+      async deleteExpired() {
+        return 0;
+      },
+    };
+
     userRepo.findById.mockImplementation(async (id) => usersById[id] ?? null);
     userRepo.findByPhoneNumber.mockImplementation(async (phone) => {
       return Object.values(usersById).find((u) => u.phoneNumber === phone) ?? null;
+    });
+    userRepo.incrementTokenVersion.mockImplementation(async (id) => {
+      const existing = usersById[id];
+      if (!existing) return 0;
+      const nextVer = existing.tokenVersion + 1;
+      usersById[id] = new User(
+        existing.id,
+        existing.name,
+        existing.email,
+        existing.phoneNumber,
+        existing.password,
+        existing.role,
+        existing.schoolUnitId,
+        existing.className,
+        nextVer,
+        existing.mustChangePassword
+      );
+      return nextVer;
     });
     passwordHasher.compare.mockResolvedValue(true);
     passwordHasher.hash.mockResolvedValue("hashed_default");
 
     const auth = createAuthMiddlewares(tokenService, userRepo);
     const authController = new AuthController(
-      new LoginUseCase(userRepo, passwordHasher),
+      new LoginUseCase(userRepo, passwordHasher, auditLogger),
       new GetMeUseCase(userRepo),
-      tokenService
+      new CreateSessionUseCase(tokenService, refreshTokenRepo),
+      new RefreshSessionUseCase(userRepo, refreshTokenRepo, tokenService, auditLogger),
+      new LogoutUseCase(userRepo, refreshTokenRepo, tokenService, auditLogger)
     );
     const studentController = new StudentController(
       new CreateStudentUseCase(studentRepo, userRepo, sppTariffRepo, passwordHasher),
@@ -133,12 +200,12 @@ describe("HTTP Pipeline Integration Tests (Supertest)", () => {
     app.use(errorHandler);
   });
 
-  it("handles full Auth lifecycle: login -> cookie -> /me -> logout -> revoked cookie rejected", async () => {
+  it("handles full Auth lifecycle: login -> cookies -> /me -> /refresh rotation & reuse detection -> logout", async () => {
     // 1. Validation error on empty payload
     const badRes = await request(app).post("/api/auth/login").send({});
     expect(badRes.status).toBe(400);
 
-    // 2. Valid login sets HttpOnly cookie and includes phoneNumber & className
+    // 2. Valid login sets BOTH HttpOnly access & refresh cookies
     const loginRes = await request(app)
       .post("/api/auth/login")
       .send({ identifier: "081003", password: "secret" });
@@ -147,27 +214,49 @@ describe("HTTP Pipeline Integration Tests (Supertest)", () => {
       role: "WALI_KELAS",
       phoneNumber: "081003",
       className: "1A",
+      mustChangePassword: false,
     });
-    const setCookieHeader = loginRes.headers["set-cookie"];
-    expect(setCookieHeader).toBeDefined();
-    const tokenCookie = Array.isArray(setCookieHeader) ? setCookieHeader[0] : setCookieHeader;
-    expect(tokenCookie).toContain("token=");
-    expect(tokenCookie).toContain("HttpOnly");
+    const setCookies = (loginRes.headers["set-cookie"] ?? []) as unknown as string[];
+    const accessCookie = setCookies.find((c) => c.startsWith("token="));
+    const refreshCookie = setCookies.find((c) => c.startsWith("refresh_token="));
+    expect(accessCookie).toContain("HttpOnly");
+    expect(refreshCookie).toContain("HttpOnly");
+    expect(refreshCookie).toContain("Path=/api/auth");
 
     // 3. /me works with cookie and fails without cookie
     const unauthMe = await request(app).get("/api/auth/me");
     expect(unauthMe.status).toBe(401);
 
-    const meRes = await request(app).get("/api/auth/me").set("Cookie", tokenCookie!);
+    const meRes = await request(app).get("/api/auth/me").set("Cookie", accessCookie!);
     expect(meRes.status).toBe(200);
     expect(meRes.body.data.className).toBe("1A");
 
-    // 4. Logout revokes token so replaying the old cookie is rejected
-    const logoutRes = await request(app).post("/api/auth/logout").set("Cookie", tokenCookie!);
+    // 4. /refresh rotates tokens cleanly
+    const refreshRes = await request(app).post("/api/auth/refresh").set("Cookie", refreshCookie!);
+    expect(refreshRes.status).toBe(200);
+    const rotatedCookies = (refreshRes.headers["set-cookie"] ?? []) as unknown as string[];
+    const rotatedAccess = rotatedCookies.find((c) => c.startsWith("token="))!;
+    const rotatedRefresh = rotatedCookies.find((c) => c.startsWith("refresh_token="))!;
+    expect(rotatedAccess).not.toBe(accessCookie);
+    expect(rotatedRefresh).not.toBe(refreshCookie);
+
+    const meAfterRefresh = await request(app).get("/api/auth/me").set("Cookie", rotatedAccess);
+    expect(meAfterRefresh.status).toBe(200);
+
+    // 5. Logout revokes session persistently via tokenVersion bump
+    const logoutRes = await request(app)
+      .post("/api/auth/logout")
+      .set("Cookie", [rotatedAccess, rotatedRefresh]);
     expect(logoutRes.status).toBe(200);
 
-    const replayMe = await request(app).get("/api/auth/me").set("Cookie", tokenCookie!);
+    const replayMe = await request(app).get("/api/auth/me").set("Cookie", rotatedAccess);
     expect(replayMe.status).toBe(401);
+
+    // 6. Replaying revoked refresh token triggers reuse detection (401)
+    const replayRefresh = await request(app)
+      .post("/api/auth/refresh")
+      .set("Cookie", rotatedRefresh);
+    expect(replayRefresh.status).toBe(401);
   });
 
   it("enforces RBAC, Zod validation, unit isolation, and audit logging on /api/students", async () => {

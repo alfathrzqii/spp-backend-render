@@ -1,4 +1,5 @@
 import type { IUserRepository, UpdateUserData } from "../../domain/repositories/IUserRepository.js";
+import type { IRefreshTokenRepository } from "../../domain/repositories/IRefreshTokenRepository.js";
 import type { IPasswordHasher } from "../ports/IPasswordHasher.js";
 import type { User } from "../../domain/entities/User.js";
 import type { Role } from "../../domain/enums/Role.js";
@@ -17,7 +18,8 @@ export interface UpdateUserInput {
 export class UpdateUserUseCase {
   constructor(
     private userRepository: IUserRepository,
-    private passwordHasher: IPasswordHasher
+    private passwordHasher: IPasswordHasher,
+    private refreshTokenRepository?: IRefreshTokenRepository
   ) {}
 
   async execute(id: number, input: UpdateUserInput): Promise<User> {
@@ -44,10 +46,25 @@ export class UpdateUserUseCase {
         : null,
     };
 
-    if (input.password && input.password.trim().length > 0) {
+    const hasPasswordChange = Boolean(input.password && input.password.trim().length > 0);
+    const hasPrivilegeChange =
+      (input.role !== undefined && input.role !== existing.role) ||
+      (input.schoolUnitId !== undefined && input.schoolUnitId !== existing.schoolUnitId);
+
+    if (hasPasswordChange && input.password) {
       updatePayload.passwordHash = await this.passwordHasher.hash(input.password);
     }
 
-    return await this.userRepository.update(id, updatePayload);
+    if (hasPasswordChange || hasPrivilegeChange) {
+      updatePayload.incrementTokenVersion = true;
+    }
+
+    const updated = await this.userRepository.update(id, updatePayload);
+
+    if (hasPasswordChange || hasPrivilegeChange) {
+      await this.refreshTokenRepository?.revokeAllForUser(id);
+    }
+
+    return updated;
   }
 }

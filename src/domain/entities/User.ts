@@ -9,7 +9,9 @@ export class User {
     public readonly password?: string | undefined,
     public readonly role: Role = "PARENT" as Role,
     public readonly schoolUnitId: number | null = null,
-    public readonly className: string | null = null
+    public readonly className: string | null = null,
+    public readonly tokenVersion: number = 0,
+    public readonly mustChangePassword: boolean = false
   ) {}
 
   toJSON() {

@@ -19,6 +19,8 @@ export interface UpdateUserData {
   role?: Role | undefined;
   schoolUnitId?: number | null | undefined;
   className?: string | null | undefined;
+  mustChangePassword?: boolean | undefined;
+  incrementTokenVersion?: boolean | undefined;
 }
 
 export interface UserWithSchoolUnit extends User {
@@ -32,6 +34,7 @@ export interface IUserRepository {
   findByEmail(email: string): Promise<User | null>;
   findByPhoneNumber(phoneNumber: string): Promise<User | null>;
   update(id: number, data: UpdateUserData): Promise<User>;
+  incrementTokenVersion(id: number): Promise<number>;
   delete(id: number): Promise<void>;
   countStudentsByParentId(parentId: number): Promise<number>;
 }

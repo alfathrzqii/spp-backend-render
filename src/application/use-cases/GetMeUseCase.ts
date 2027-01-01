@@ -9,6 +9,7 @@ export interface UserProfileDTO {
   role: string;
   schoolUnitId: number | null;
   className: string | null;
+  mustChangePassword: boolean;
 }
 
 export class GetMeUseCase {
@@ -33,6 +34,7 @@ export class GetMeUseCase {
       role: user.role,
       schoolUnitId: user.schoolUnitId,
       className: user.className,
+      mustChangePassword: user.mustChangePassword,
     };
   }
 }

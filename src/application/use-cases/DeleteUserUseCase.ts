@@ -1,9 +1,13 @@
 import type { IUserRepository } from "../../domain/repositories/IUserRepository.js";
+import type { IRefreshTokenRepository } from "../../domain/repositories/IRefreshTokenRepository.js";
 import type { User } from "../../domain/entities/User.js";
 import { BadRequestError, NotFoundError } from "../../domain/errors/AppError.js";
 
 export class DeleteUserUseCase {
-  constructor(private userRepository: IUserRepository) {}
+  constructor(
+    private userRepository: IUserRepository,
+    private refreshTokenRepository?: IRefreshTokenRepository
+  ) {}
 
   async execute(targetUserId: number, currentUserId: number): Promise<User> {
     if (currentUserId === targetUserId) {
@@ -22,6 +26,7 @@ export class DeleteUserUseCase {
       }
     }
 
+    await this.refreshTokenRepository?.revokeAllForUser(targetUserId);
     await this.userRepository.delete(targetUserId);
     return existing;
   }

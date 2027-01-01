@@ -2,11 +2,7 @@ import type { Request, Response, NextFunction, RequestHandler } from "express";
 import type { ITokenService } from "../../../application/ports/ITokenService.js";
 import type { IUserRepository } from "../../../domain/repositories/IUserRepository.js";
 import {
-  isTokenRevoked,
-  isUserSessionRevoked,
-} from "../../services/SessionRevocationStore.js";
-import {
-  getAuthCookieOptions,
+  ACCESS_TOKEN_COOKIE_NAME,
   getClearAuthCookieOptions,
 } from "../utils/cookieConfig.js";
 
@@ -18,7 +14,7 @@ export interface AuthMiddlewares {
 }
 
 function rejectUnauthorized(req: Request, res: Response, message?: string): void {
-  res.clearCookie("token", getClearAuthCookieOptions(req));
+  res.clearCookie(ACCESS_TOKEN_COOKIE_NAME, getClearAuthCookieOptions(req));
   res.status(401).json({
     success: false,
     message: message || "Autentikasi gagal: Sesi tidak valid atau telah berakhir",
@@ -34,18 +30,13 @@ export function createAuthMiddlewares(
     res: Response,
     next: NextFunction
   ): Promise<void> => {
-    const token = req.cookies?.token;
+    const token = req.cookies?.[ACCESS_TOKEN_COOKIE_NAME];
 
     if (!token || typeof token !== "string") {
       res.status(401).json({
         success: false,
         message: "Autentikasi gagal: Sesi tidak valid atau telah berakhir",
       });
-      return;
-    }
-
-    if (isTokenRevoked(token)) {
-      rejectUnauthorized(req, res, "Sesi Anda telah berakhir. Silakan login kembali.");
       return;
     }
 
@@ -63,26 +54,18 @@ export function createAuthMiddlewares(
         return;
       }
 
-      if (isUserSessionRevoked(decoded.id, decoded.iat ?? sessionStartedAt)) {
-        rejectUnauthorized(
-          req,
-          res,
-          "Sesi tidak lagi berlaku karena perubahan akun. Silakan login kembali."
-        );
-        return;
-      }
-
-      // Verifikasi eksistensi user serta kesesuaian role dan unit sekolah secara langsung di DB
+      // Verifikasi eksistensi user, tokenVersion (revokasi persisten), role, dan unit sekolah di DB
       const dbUser = await userRepository.findById(decoded.id);
       if (
         !dbUser ||
+        dbUser.tokenVersion !== (decoded.tokenVersion ?? 0) ||
         dbUser.role !== decoded.role ||
         dbUser.schoolUnitId !== decoded.schoolUnitId
       ) {
         rejectUnauthorized(
           req,
           res,
-          "Hak akses akun telah berubah atau tidak aktif. Silakan login kembali."
+          "Sesi tidak lagi berlaku atau hak akses telah berubah. Silakan login kembali."
         );
         return;
       }
@@ -95,17 +78,6 @@ export function createAuthMiddlewares(
         className: dbUser.className,
       };
 
-      // Sliding session dengan tetap mempertahankan sessionStartedAt agar berhenti di batas absolut 12 jam
-      const newToken = tokenService.generateToken({
-        id: dbUser.id,
-        email: dbUser.email,
-        role: dbUser.role,
-        schoolUnitId: dbUser.schoolUnitId,
-        sessionStartedAt,
-      });
-
-      res.cookie("token", newToken, getAuthCookieOptions(req));
-
       next();
     } catch {
       rejectUnauthorized(req, res);
@@ -117,9 +89,9 @@ export function createAuthMiddlewares(
     _res: Response,
     next: NextFunction
   ): Promise<void> => {
-    const token = req.cookies?.token;
+    const token = req.cookies?.[ACCESS_TOKEN_COOKIE_NAME];
 
-    if (!token || typeof token !== "string" || isTokenRevoked(token)) {
+    if (!token || typeof token !== "string") {
       return next();
     }
 
@@ -128,13 +100,11 @@ export function createAuthMiddlewares(
       const nowSec = Math.floor(Date.now() / 1000);
       const sessionStartedAt = decoded.sessionStartedAt ?? decoded.iat ?? nowSec;
 
-      if (
-        nowSec - sessionStartedAt <= MAX_ABSOLUTE_SESSION_SECONDS &&
-        !isUserSessionRevoked(decoded.id, decoded.iat ?? sessionStartedAt)
-      ) {
+      if (nowSec - sessionStartedAt <= MAX_ABSOLUTE_SESSION_SECONDS) {
         const dbUser = await userRepository.findById(decoded.id);
         if (
           dbUser &&
+          dbUser.tokenVersion === (decoded.tokenVersion ?? 0) &&
           dbUser.role === decoded.role &&
           dbUser.schoolUnitId === decoded.schoolUnitId
         ) {

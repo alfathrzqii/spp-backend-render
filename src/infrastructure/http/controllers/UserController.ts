@@ -6,7 +6,6 @@ import type { DeleteUserUseCase } from "../../../application/use-cases/DeleteUse
 import type { Role } from "../../../domain/enums/Role.js";
 import type { IAuditLogger } from "../../../application/ports/IAuditLogger.js";
 import { extractClientIp } from "../utils/requestIp.js";
-import { revokeUserSessions } from "../../services/SessionRevocationStore.js";
 
 export class UserController {
   constructor(
@@ -85,10 +84,6 @@ export class UserController {
         className,
       });
 
-      if (password || role !== undefined || schoolUnitId !== undefined) {
-        revokeUserSessions(userId);
-      }
-
       if (req.user) {
         await this.auditLogger?.log({
           userId: req.user.id,
@@ -119,7 +114,6 @@ export class UserController {
       const currentUserId = req.user!.id;
 
       const deletedUser = await this.deleteUserUseCase.execute(userId, currentUserId);
-      revokeUserSessions(userId);
 
       if (req.user) {
         await this.auditLogger?.log({

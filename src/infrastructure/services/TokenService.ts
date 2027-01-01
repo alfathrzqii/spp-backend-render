@@ -1,3 +1,4 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import jwt from "jsonwebtoken";
 import type { ITokenService, TokenPayload } from "../../application/ports/ITokenService.js";
 import { logger } from "./WinstonLogger.js";
@@ -36,6 +37,7 @@ export class TokenService implements ITokenService {
     return jwt.sign(payload, this.secret, {
       algorithm: JWT_ALGORITHM,
       expiresIn: "15m",
+      jwtid: randomUUID(),
     });
   }
 
@@ -43,5 +45,21 @@ export class TokenService implements ITokenService {
     return jwt.verify(token, this.secret, {
       algorithms: [JWT_ALGORITHM],
     }) as TokenPayload;
+  }
+
+  generateOpaqueToken(): { rawToken: string; tokenHash: string } {
+    const rawToken = randomBytes(48).toString("base64url");
+    return {
+      rawToken,
+      tokenHash: this.hashOpaqueToken(rawToken),
+    };
+  }
+
+  hashOpaqueToken(rawToken: string): string {
+    return createHash("sha256").update(rawToken).digest("hex");
+  }
+
+  generateFamilyId(): string {
+    return randomUUID();
   }
 }
