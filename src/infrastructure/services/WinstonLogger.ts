@@ -57,19 +57,25 @@ class WinstonLogger implements ILogger {
     });
   }
 
-  info(message: string, meta?: any): void {
+  info(message: string, meta?: unknown): void {
     this.logger.info(message, meta);
   }
 
-  warn(message: string, meta?: any): void {
+  warn(message: string, meta?: unknown): void {
     this.logger.warn(message, meta);
   }
 
-  error(message: string, trace?: string, meta?: any): void {
-    this.logger.error(message, { stack: trace, ...meta });
+  error(message: string, trace?: string, meta?: unknown): void {
+    const extraMeta =
+      typeof meta === "object" && meta !== null
+        ? (meta as Record<string, unknown>)
+        : meta !== undefined
+        ? { meta }
+        : {};
+    this.logger.error(message, { stack: trace, ...extraMeta });
   }
 
-  debug(message: string, meta?: any): void {
+  debug(message: string, meta?: unknown): void {
     this.logger.debug(message, meta);
   }
 }

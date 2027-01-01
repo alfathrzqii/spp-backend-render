@@ -1,14 +1,57 @@
-import type { InvoiceStatus, InvoiceType, CategoryType, PaymentMethod } from "../../domain/enums/index.js";
-import type { IInvoiceRepository, InvoiceWithDetailsDTO, BatchInvoiceItemDTO } from "../../domain/repositories/IInvoiceRepository.js";
+import {
+  Prisma,
+  CategoryType as PrismaCategoryType,
+  InvoiceStatus as PrismaInvoiceStatus,
+  InvoiceType as PrismaInvoiceType,
+  PaymentMethod as PrismaPaymentMethod,
+} from "@prisma/client";
+import type {
+  Invoice as PrismaInvoiceRecord,
+  Transaction as PrismaTransactionRecord,
+} from "@prisma/client";
+import type {
+  InvoiceStatus,
+  InvoiceType,
+  CategoryType,
+  PaymentMethod,
+} from "../../domain/enums/index.js";
+import type {
+  IInvoiceRepository,
+  InvoiceWithDetailsDTO,
+  BatchInvoiceItemDTO,
+} from "../../domain/repositories/IInvoiceRepository.js";
 import { Invoice } from "../../domain/entities/Invoice.js";
 import { Transaction } from "../../domain/entities/Transaction.js";
 import { BadRequestError } from "../../domain/errors/AppError.js";
 import prisma from "./prisma.js";
 
+function mapCategoryNameForInvoiceType(invoiceType: string): string {
+  switch (invoiceType) {
+    case "UANG_PENGEMBANGAN":
+      return "Uang Pengembangan";
+    case "DAFTAR_ULANG":
+      return "Daftar Ulang";
+    case "UANG_PERALATAN":
+      return "Uang Peralatan";
+    case "EKSTRAKURIKULER":
+      return "Uang Ekstrakurikuler";
+    case "SERAGAM":
+      return "Uang Seragam";
+    case "FULLDAY":
+      return "Uang Fullday";
+    case "KEGIATAN":
+      return "Uang Kegiatan";
+    case "LAINNYA":
+      return "Lain-lain";
+    default:
+      return "SPP";
+  }
+}
+
 export class PrismaInvoiceRepository implements IInvoiceRepository {
   private prisma = prisma;
 
-  private mapToDomain(inv: any): Invoice {
+  private mapToDomain(inv: PrismaInvoiceRecord): Invoice {
     return new Invoice(
       inv.id,
       inv.studentId,
@@ -23,7 +66,7 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
     );
   }
 
-  private mapTransactionToDomain(tx: any): Transaction {
+  private mapTransactionToDomain(tx: PrismaTransactionRecord): Transaction {
     return new Transaction(
       tx.id,
       tx.date,
@@ -38,6 +81,31 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
     );
   }
 
+  private mapToBatchItemDTO(
+    inv: PrismaInvoiceRecord & {
+      student: {
+        id: number;
+        name: string;
+        studentNumber: string;
+        schoolUnitId: number;
+      } | null;
+    }
+  ): BatchInvoiceItemDTO {
+    return {
+      id: inv.id,
+      studentId: inv.studentId,
+      invoiceType: inv.invoiceType as InvoiceType,
+      month: inv.month,
+      year: inv.year,
+      baseAmount: inv.baseAmount,
+      discountApplied: inv.discountApplied,
+      amount: inv.amount,
+      status: inv.status as InvoiceStatus,
+      midtransOrderId: inv.midtransOrderId,
+      student: inv.student,
+    };
+  }
+
   async findByUniqueComposite(
     studentId: number,
     month: number,
@@ -50,7 +118,7 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
           studentId,
           month,
           year,
-          invoiceType: invoiceType as any,
+          invoiceType: invoiceType as PrismaInvoiceType,
         },
       },
     });
@@ -82,12 +150,14 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
     existingInvoiceId?: number
   ): Promise<{ invoice: Invoice; transaction: Transaction }> {
     return await this.prisma.$transaction(async (tx) => {
-      let rawInvoice: any;
+      let rawInvoice: PrismaInvoiceRecord;
       let finalTxAmount = transactionData.amount;
 
       if (existingInvoiceId) {
         // Kunci baris invoice (SELECT ... FOR UPDATE) agar klik ganda tidak memicu double-payment TOCTOU
-        const lockedRows = await tx.$queryRaw<Array<{ id: number; status: string; amount: number }>>`
+        const lockedRows = await tx.$queryRaw<
+          Array<{ id: number; status: string; amount: number }>
+        >`
           SELECT id, status::text AS status, amount
           FROM invoices
           WHERE id = ${existingInvoiceId}
@@ -105,7 +175,7 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
         }
 
         const paidAgg = await tx.transaction.aggregate({
-          where: { invoiceId: existingInvoiceId, type: "INCOME" as any },
+          where: { invoiceId: existingInvoiceId, type: PrismaCategoryType.INCOME },
           _sum: { amount: true },
         });
         const existingPaidSum = Number(paidAgg._sum.amount || 0);
@@ -121,13 +191,16 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
           throw new BadRequestError("Gagal: Nominal pembayaran tidak valid");
         }
 
-        const atomicStatus = existingPaidSum + finalTxAmount >= targetAmount ? "PAID" : "PENDING";
+        const atomicStatus =
+          existingPaidSum + finalTxAmount >= targetAmount
+            ? PrismaInvoiceStatus.PAID
+            : PrismaInvoiceStatus.PENDING;
 
         // Simpan juga hasil rekalkulasi baseAmount, discountApplied, dan amount pada invoice PENDING
         rawInvoice = await tx.invoice.update({
           where: { id: existingInvoiceId },
           data: {
-            status: atomicStatus as any,
+            status: atomicStatus,
             baseAmount: invoiceData.baseAmount,
             discountApplied: invoiceData.discountApplied,
             amount: targetAmount,
@@ -136,10 +209,19 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
       } else {
         try {
           rawInvoice = await tx.invoice.create({
-            data: invoiceData as any,
+            data: {
+              studentId: invoiceData.studentId,
+              invoiceType: invoiceData.invoiceType as PrismaInvoiceType,
+              month: invoiceData.month,
+              year: invoiceData.year,
+              baseAmount: invoiceData.baseAmount,
+              discountApplied: invoiceData.discountApplied,
+              amount: invoiceData.amount,
+              status: invoiceData.status as PrismaInvoiceStatus,
+            },
           });
-        } catch (err: any) {
-          if (err?.code === "P2002") {
+        } catch (err: unknown) {
+          if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
             throw new BadRequestError(
               "Tagihan untuk periode ini sedang diproses secara bersamaan atau sudah tercatat. Silakan muat ulang dan coba lagi."
             );
@@ -149,20 +231,14 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
       }
 
       // Ensure appropriate income category exists in database to prevent FK constraint violation
-      let categoryName = "SPP";
-      if (invoiceData.invoiceType === "UANG_PENGEMBANGAN") categoryName = "Uang Pengembangan";
-      else if (invoiceData.invoiceType === "DAFTAR_ULANG") categoryName = "Daftar Ulang";
-      else if (invoiceData.invoiceType === "UANG_PERALATAN") categoryName = "Uang Peralatan";
-      else if (invoiceData.invoiceType === "EKSTRAKURIKULER") categoryName = "Uang Ekstrakurikuler";
-      else if (invoiceData.invoiceType === "SERAGAM") categoryName = "Uang Seragam";
-      else if (invoiceData.invoiceType === "FULLDAY") categoryName = "Uang Fullday";
+      const categoryName = mapCategoryNameForInvoiceType(invoiceData.invoiceType);
 
       let categoryId = transactionData.categoryId;
       if (!categoryId) {
         let category = await tx.category.findFirst({
           where: {
             name: { equals: categoryName, mode: "insensitive" },
-            type: "INCOME",
+            type: PrismaCategoryType.INCOME,
           },
         });
 
@@ -170,7 +246,7 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
           category = await tx.category.create({
             data: {
               name: categoryName,
-              type: "INCOME",
+              type: PrismaCategoryType.INCOME,
               schoolUnitId: null,
             },
           });
@@ -180,31 +256,31 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
 
       const transaction = await tx.transaction.create({
         data: {
-          ...transactionData,
+          type: transactionData.type as PrismaCategoryType,
+          paymentMethod: transactionData.paymentMethod as PrismaPaymentMethod,
           amount: finalTxAmount,
+          description: transactionData.description,
+          schoolUnitId: transactionData.schoolUnitId,
+          recordedById: transactionData.recordedById,
           categoryId,
           invoiceId: rawInvoice.id,
         },
       });
 
-      return { invoice: this.mapToDomain(rawInvoice), transaction: this.mapTransactionToDomain(transaction) };
+      return {
+        invoice: this.mapToDomain(rawInvoice),
+        transaction: this.mapTransactionToDomain(transaction),
+      };
     });
   }
 
   async findById(id: number): Promise<Invoice | null> {
     const inv = await this.prisma.invoice.findUnique({
       where: { id },
-      include: {
-        student: true,
-      },
     });
 
     if (!inv) return null;
-    const domainInvoice = this.mapToDomain(inv);
-    if ((inv as any).student) {
-      (domainInvoice as any).student = (inv as any).student;
-    }
-    return domainInvoice;
+    return this.mapToDomain(inv);
   }
 
   async findAll(filter?: {
@@ -218,32 +294,34 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
     skip?: number | undefined;
     take?: number | undefined;
   }): Promise<{ invoices: InvoiceWithDetailsDTO[]; total: number }> {
-    const where: any = {};
+    const studentWhere: Prisma.StudentWhereInput = {};
 
     if (filter?.schoolUnitId) {
-      where.student = { ...where.student, schoolUnitId: filter.schoolUnitId };
+      studentWhere.schoolUnitId = filter.schoolUnitId;
     }
 
     if (filter?.className) {
-      where.student = { ...where.student, className: filter.className };
+      studentWhere.className = filter.className;
     }
 
     if (filter?.search) {
-      where.student = {
-        ...where.student,
-        OR: [
-          { name: { contains: filter.search, mode: "insensitive" } },
-          { studentNumber: { contains: filter.search } },
-        ],
-      };
+      studentWhere.OR = [
+        { name: { contains: filter.search, mode: "insensitive" } },
+        { studentNumber: { contains: filter.search } },
+      ];
+    }
+
+    const where: Prisma.InvoiceWhereInput = {};
+    if (Object.keys(studentWhere).length > 0) {
+      where.student = studentWhere;
     }
 
     if (filter?.invoiceType) {
-      where.invoiceType = filter.invoiceType as any;
+      where.invoiceType = filter.invoiceType as PrismaInvoiceType;
     }
 
     if (filter?.status) {
-      where.status = filter.status as any;
+      where.status = filter.status as PrismaInvoiceStatus;
     }
 
     if (filter?.month) {
@@ -275,31 +353,53 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
           },
           transactions: true,
         },
-        orderBy: [
-          { year: "desc" },
-          { month: "desc" },
-          { id: "desc" },
-        ],
+        orderBy: [{ year: "desc" }, { month: "desc" }, { id: "desc" }],
         skip,
         take,
       }),
       this.prisma.invoice.count({ where }),
     ]);
 
-    const serializedInvoices = invoices.map((inv) => ({
-      ...inv,
+    const serializedInvoices: InvoiceWithDetailsDTO[] = invoices.map((inv) => ({
+      id: inv.id,
+      studentId: inv.studentId,
+      invoiceType: inv.invoiceType as InvoiceType,
+      month: inv.month,
+      year: inv.year,
+      baseAmount: inv.baseAmount,
+      discountApplied: inv.discountApplied,
+      amount: inv.amount,
+      status: inv.status as InvoiceStatus,
+      midtransOrderId: inv.midtransOrderId,
+      student: inv.student
+        ? {
+            id: inv.student.id,
+            studentNumber: inv.student.studentNumber,
+            name: inv.student.name,
+            className: inv.student.className,
+            schoolUnitId: inv.student.schoolUnitId,
+            enrollmentYear: inv.student.enrollmentYear,
+            discountAmount: inv.student.discountAmount,
+            status: inv.student.status,
+            parent: inv.student.parent,
+          }
+        : null,
       transactions: inv.transactions.map((tx) => ({
-        ...tx,
+        id: tx.id,
+        date: tx.date,
+        type: tx.type,
         amount: Number(tx.amount),
+        paymentMethod: tx.paymentMethod,
+        description: tx.description,
       })),
     }));
 
-    return { invoices: serializedInvoices as unknown as InvoiceWithDetailsDTO[], total };
+    return { invoices: serializedInvoices, total };
   }
 
   async getPaidAmount(invoiceId: number): Promise<number> {
     const txSum = await this.prisma.transaction.aggregate({
-      where: { invoiceId, type: "INCOME" as any },
+      where: { invoiceId, type: PrismaCategoryType.INCOME },
       _sum: { amount: true },
     });
     return Number(txSum._sum.amount || 0);
@@ -331,7 +431,9 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
         throw new BadRequestError("Tagihan tidak ditemukan");
       }
 
-      const updateData: any = { status: status as any };
+      const updateData: Prisma.InvoiceUpdateInput = {
+        status: status as PrismaInvoiceStatus,
+      };
       if (paymentDetails?.amount !== undefined) {
         updateData.amount = paymentDetails.amount;
       }
@@ -355,7 +457,7 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
         // Hitung total cicilan INCOME yang sudah dibukukan, lalu buat transaksi pelunasan HANYA sebesar selisihnya
         // agar riwayat cicilan historis tidak berubah dan tidak muncul phantom income.
         const paidAgg = await tx.transaction.aggregate({
-          where: { invoiceId: id, type: "INCOME" as any },
+          where: { invoiceId: id, type: PrismaCategoryType.INCOME },
           _sum: { amount: true },
         });
         const existingPaidSum = Number(paidAgg._sum.amount || 0);
@@ -366,7 +468,7 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
           let category = await tx.category.findFirst({
             where: {
               name: { equals: paymentDetails.categoryName, mode: "insensitive" },
-              type: "INCOME",
+              type: PrismaCategoryType.INCOME,
             },
           });
 
@@ -374,7 +476,7 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
             category = await tx.category.create({
               data: {
                 name: paymentDetails.categoryName,
-                type: "INCOME",
+                type: PrismaCategoryType.INCOME,
                 schoolUnitId: null,
               },
             });
@@ -382,9 +484,9 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
 
           await tx.transaction.create({
             data: {
-              type: "INCOME" as any,
+              type: PrismaCategoryType.INCOME,
               categoryId: category.id,
-              paymentMethod: paymentDetails.paymentMethod as any,
+              paymentMethod: paymentDetails.paymentMethod as PrismaPaymentMethod,
               amount: remainingToBook,
               description: paymentDetails.description,
               schoolUnitId: paymentDetails.schoolUnitId,
@@ -441,7 +543,7 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
         },
       },
     });
-    return invoices as unknown as BatchInvoiceItemDTO[];
+    return invoices.map((inv) => this.mapToBatchItemDTO(inv));
   }
 
   async findPendingBatchInvoices(filter?: {
@@ -449,15 +551,15 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
     schoolUnitId?: number | undefined;
     parentId?: number | undefined;
   }): Promise<BatchInvoiceItemDTO[]> {
-    const where: any = {
-      status: "PENDING" as any,
+    const where: Prisma.InvoiceWhereInput = {
+      status: PrismaInvoiceStatus.PENDING,
       midtransOrderId: {
         not: null,
         startsWith: "BATCH-",
       },
     };
 
-    const studentWhere: any = {};
+    const studentWhere: Prisma.StudentWhereInput = {};
     if (filter?.studentNumber) {
       studentWhere.studentNumber = filter.studentNumber;
     }
@@ -479,7 +581,7 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
         },
       },
     });
-    return invoices as unknown as BatchInvoiceItemDTO[];
+    return invoices.map((inv) => this.mapToBatchItemDTO(inv));
   }
 
   async upsertPendingBatchInvoices(
@@ -514,13 +616,13 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
           await tx.invoice.create({
             data: {
               studentId,
-              invoiceType: item.invoiceType as any,
+              invoiceType: item.invoiceType as PrismaInvoiceType,
               month: item.month,
               year: item.year,
               baseAmount: item.baseAmount,
               discountApplied: item.discountApplied,
               amount: item.amountToPay,
-              status: "PENDING" as any,
+              status: PrismaInvoiceStatus.PENDING,
               midtransOrderId: uniqueOrderId,
             },
           });
@@ -530,9 +632,9 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
   }
 
   async processPaidInvoicesOnline(
-    invoices: BatchInvoiceItemDTO[] | any[],
+    invoices: BatchInvoiceItemDTO[],
     source: string,
-    paymentMethod: PaymentMethod = "MIDTRANS" as any
+    paymentMethod: PaymentMethod = "MIDTRANS"
   ): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       const categoryIdCache = new Map<string, number>();
@@ -540,7 +642,14 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
       for (const invoice of invoices) {
         // Kunci baris invoice dan baca status terbaru di dalam transaksi agar webhook + polling paralel idempoten
         const lockedRows = await tx.$queryRaw<
-          Array<{ id: number; status: string; amount: number; month: number; year: number; invoice_type: string }>
+          Array<{
+            id: number;
+            status: string;
+            amount: number;
+            month: number;
+            year: number;
+            invoice_type: string;
+          }>
         >`
           SELECT id, status::text AS status, amount, month, year, invoice_type::text AS invoice_type
           FROM invoices
@@ -565,7 +674,7 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
         }
 
         const paidAgg = await tx.transaction.aggregate({
-          where: { invoiceId: fresh.id, type: "INCOME" as any },
+          where: { invoiceId: fresh.id, type: PrismaCategoryType.INCOME },
           _sum: { amount: true },
         });
         const existingPaidSum = Number(paidAgg._sum.amount || 0);
@@ -574,34 +683,26 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
         await tx.invoice.update({
           where: { id: fresh.id },
           data: {
-            status: "PAID" as any,
+            status: PrismaInvoiceStatus.PAID,
           },
         });
 
         if (remainingToBook > 0) {
-          let categoryName = "SPP";
-          if (fresh.invoice_type === "UANG_PENGEMBANGAN") categoryName = "Uang Pengembangan";
-          else if (fresh.invoice_type === "DAFTAR_ULANG") categoryName = "Daftar Ulang";
-          else if (fresh.invoice_type === "UANG_PERALATAN") categoryName = "Uang Peralatan";
-          else if (fresh.invoice_type === "EKSTRAKURIKULER") categoryName = "Uang Ekstrakurikuler";
-          else if (fresh.invoice_type === "SERAGAM") categoryName = "Uang Seragam";
-          else if (fresh.invoice_type === "FULLDAY") categoryName = "Uang Fullday";
-          else if (fresh.invoice_type === "KEGIATAN") categoryName = "Uang Kegiatan";
-          else if (fresh.invoice_type === "LAINNYA") categoryName = "Lain-lain";
+          const categoryName = mapCategoryNameForInvoiceType(fresh.invoice_type);
 
           let categoryId = categoryIdCache.get(categoryName);
           if (categoryId === undefined) {
             let category = await tx.category.findFirst({
               where: {
                 name: { equals: categoryName, mode: "insensitive" },
-                type: "INCOME",
+                type: PrismaCategoryType.INCOME,
               },
             });
             if (!category) {
               category = await tx.category.create({
                 data: {
                   name: categoryName,
-                  type: "INCOME",
+                  type: PrismaCategoryType.INCOME,
                   schoolUnitId: null,
                 },
               });
@@ -612,9 +713,9 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
 
           await tx.transaction.create({
             data: {
-              type: "INCOME" as any,
+              type: PrismaCategoryType.INCOME,
               categoryId,
-              paymentMethod: paymentMethod as any,
+              paymentMethod: paymentMethod as PrismaPaymentMethod,
               amount: remainingToBook,
               description: `Pembayaran ${categoryName} online (${source}) bulan ${fresh.month} tahun ${fresh.year} untuk siswa ${freshWithStudent.student.name}`,
               schoolUnitId: freshWithStudent.student.schoolUnitId,
@@ -633,7 +734,7 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
     await this.prisma.invoice.deleteMany({
       where: {
         studentId,
-        status: "PENDING" as any,
+        status: PrismaInvoiceStatus.PENDING,
         transactions: {
           none: {},
         },
@@ -658,7 +759,7 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
     const invoices = await this.prisma.invoice.findMany({
       where: {
         studentId: { in: studentIds },
-        invoiceType: "SPP" as any,
+        invoiceType: PrismaInvoiceType.SPP,
         year,
         month: { lte: upToMonth },
       },
@@ -669,19 +770,22 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
         amount: true,
         status: true,
         transactions: {
-          where: { type: "INCOME" as any },
+          where: { type: PrismaCategoryType.INCOME },
           select: { amount: true },
         },
       },
     });
 
     return invoices.map((inv) => ({
-      ...inv,
+      id: inv.id,
+      studentId: inv.studentId,
+      month: inv.month,
+      amount: inv.amount,
+      status: inv.status as InvoiceStatus,
       transactions: inv.transactions.map((tx) => ({
-        ...tx,
         amount: Number(tx.amount),
       })),
-    })) as any;
+    }));
   }
 
   async findByStudentAndYearWithTransactions(
@@ -707,19 +811,19 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
       }>;
     }>
   > {
-    const where: any = { studentId };
+    const where: Prisma.InvoiceWhereInput = { studentId };
     if (year !== undefined) {
       where.year = year;
     }
     if (invoiceTypes && invoiceTypes.length > 0) {
-      where.invoiceType = { in: invoiceTypes as any };
+      where.invoiceType = { in: invoiceTypes as PrismaInvoiceType[] };
     }
 
     const invoices = await this.prisma.invoice.findMany({
       where,
       include: {
         transactions: {
-          where: { type: "INCOME" as any },
+          where: { type: PrismaCategoryType.INCOME },
           select: { id: true, amount: true, type: true },
         },
       },
@@ -727,19 +831,29 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
     });
 
     return invoices.map((inv) => ({
-      ...inv,
+      id: inv.id,
+      studentId: inv.studentId,
+      invoiceType: inv.invoiceType as InvoiceType,
+      month: inv.month,
+      year: inv.year,
+      baseAmount: inv.baseAmount,
+      discountApplied: inv.discountApplied,
+      amount: inv.amount,
+      status: inv.status as InvoiceStatus,
+      midtransOrderId: inv.midtransOrderId,
       transactions: inv.transactions.map((tx) => ({
-        ...tx,
+        id: tx.id,
         amount: Number(tx.amount),
+        type: tx.type,
       })),
-    })) as any;
+    }));
   }
 
   async findPendingBatchByStudentId(studentId: number): Promise<BatchInvoiceItemDTO[]> {
     const invoices = await this.prisma.invoice.findMany({
       where: {
         studentId,
-        status: "PENDING" as any,
+        status: PrismaInvoiceStatus.PENDING,
         midtransOrderId: {
           not: null,
           startsWith: "BATCH-",
@@ -750,7 +864,7 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
       },
     });
 
-    return invoices as any;
+    return invoices.map((inv) => this.mapToBatchItemDTO(inv));
   }
 
   async findInvoicesForUnpaidCalculation(
@@ -770,9 +884,9 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
       transactions: Array<{ amount: number }>;
     }>
   > {
-    const where: any = {
+    const where: Prisma.InvoiceWhereInput = {
       studentId: { in: studentIds },
-      invoiceType: invoiceType as any,
+      invoiceType: invoiceType as PrismaInvoiceType,
     };
     if (year !== undefined) {
       where.year = year;
@@ -792,20 +906,23 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
         amount: true,
         status: true,
         transactions: {
-          where: { type: "INCOME" as any },
+          where: { type: PrismaCategoryType.INCOME },
           select: { amount: true },
         },
       },
     });
 
     return invoices.map((inv) => ({
-      ...inv,
+      id: inv.id,
+      studentId: inv.studentId,
+      invoiceType: inv.invoiceType as InvoiceType,
+      month: inv.month,
+      year: inv.year,
+      amount: inv.amount,
+      status: inv.status as InvoiceStatus,
       transactions: inv.transactions.map((tx) => ({
-        ...tx,
         amount: Number(tx.amount),
       })),
-    })) as any;
+    }));
   }
 }
-
-

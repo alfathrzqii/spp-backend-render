@@ -1,13 +1,15 @@
 export interface StudentExtracurricular {
   id: number;
-  studentId: number;
-  sdExtracurricularId: number;
-  createdAt?: Date;
+  name?: string | undefined;
+  fee?: number | undefined;
+  studentId?: number | undefined;
+  sdExtracurricularId?: number | undefined;
+  createdAt?: Date | undefined;
   sdExtracurricular?: {
     id: number;
     name: string;
     price: number;
-  };
+  } | undefined;
 }
 
 export class Student {

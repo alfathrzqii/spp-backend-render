@@ -1,4 +1,4 @@
-import { Student } from "../entities/Student.js";
+import { Student, type StudentExtracurricular } from "../entities/Student.js";
 
 export interface ParentChildStudentDTO {
   id: number;
@@ -30,7 +30,7 @@ export interface StudentWithFullDetailsDTO extends Student {
     email: string;
     phoneNumber: string | null;
   } | null;
-  sdExtracurriculars?: any[];
+  sdExtracurriculars?: StudentExtracurricular[];
 }
 
 export interface IStudentRepository {

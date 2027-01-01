@@ -140,7 +140,7 @@ export interface IInvoiceRepository {
     }>
   ): Promise<void>;
   processPaidInvoicesOnline(
-    invoices: BatchInvoiceItemDTO[] | any[],
+    invoices: BatchInvoiceItemDTO[],
     source: string,
     paymentMethod?: PaymentMethod
   ): Promise<void>;
