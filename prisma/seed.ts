@@ -1,7 +1,6 @@
-import { PrismaClient, Role, CategoryType } from '@prisma/client';
 import bcrypt from 'bcrypt';
-
-const prisma = new PrismaClient();
+import prisma, { disconnectDatabase } from '../src/infrastructure/database/prisma.js';
+import { Role, CategoryType } from '../src/generated/prisma/client.js';
 
 async function main() {
   if (process.env["NODE_ENV"] === "production") {
@@ -290,11 +289,11 @@ async function main() {
 
 main()
   .then(async () => {
-    await prisma.$disconnect();
+    await disconnectDatabase();
   })
   .catch(async (e) => {
     console.error('Terjadi error saat proses seeding:', e);
-    await prisma.$disconnect();
+    await disconnectDatabase();
     process.exit(1);
   });
 

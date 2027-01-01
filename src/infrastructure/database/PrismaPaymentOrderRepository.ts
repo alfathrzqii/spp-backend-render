@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@prisma/client";
+import type { PrismaClient } from "../../generated/prisma/client.js";
 import defaultPrisma from "./prisma.js";
 import { PaymentOrder } from "../../domain/entities/PaymentOrder.js";
 import type {

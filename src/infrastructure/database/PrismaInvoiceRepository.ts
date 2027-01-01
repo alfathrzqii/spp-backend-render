@@ -4,11 +4,11 @@ import {
   InvoiceStatus as PrismaInvoiceStatus,
   InvoiceType as PrismaInvoiceType,
   PaymentMethod as PrismaPaymentMethod,
-} from "@prisma/client";
+} from "../../generated/prisma/client.js";
 import type {
   Invoice as PrismaInvoiceRecord,
   Transaction as PrismaTransactionRecord,
-} from "@prisma/client";
+} from "../../generated/prisma/client.js";
 import type {
   InvoiceStatus,
   InvoiceType,

@@ -3,7 +3,7 @@ import express from "express";
 import cookieParser from "cookie-parser";
 import request from "supertest";
 import { mockDeep } from "vitest-mock-extended";
-import { Prisma } from "@prisma/client";
+import { Prisma } from "../../generated/prisma/client.js";
 
 import { TokenService } from "../services/TokenService.js";
 import { createAuthMiddlewares } from "./middlewares/authMiddleware.js";

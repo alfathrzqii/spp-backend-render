@@ -1,6 +1,4 @@
-import { PrismaClient } from '@prisma/client';
-
-const prisma = new PrismaClient();
+import prisma, { disconnectDatabase } from '../src/infrastructure/database/prisma.js';
 
 async function main() {
   // 1. Guard lingkungan produksi
@@ -48,10 +46,10 @@ async function main() {
 
 main()
   .then(async () => {
-    await prisma.$disconnect();
+    await disconnectDatabase();
   })
   .catch(async (e) => {
     console.error("Error clearing database:", e);
-    await prisma.$disconnect();
+    await disconnectDatabase();
     process.exit(1);
   });
