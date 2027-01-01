@@ -1,5 +1,4 @@
 import type { Request, Response, NextFunction } from "express";
-import { ForbiddenError } from "../../../domain/errors/AppError.js";
 import { parseWibDateRange } from "../../../domain/services/WibDateHelper.js";
 import type { CreateTransactionUseCase } from "../../../application/use-cases/CreateTransactionUseCase.js";
 import type { GetTransactionsUseCase } from "../../../application/use-cases/GetTransactionsUseCase.js";
@@ -20,12 +19,7 @@ export class TransactionController {
   async create(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const user = req.user!;
-      let { type, categoryId, paymentMethod, amount, description, schoolUnitId } = req.body;
-
-      // Logic Ekstraksi Hak Akses
-      if (user.role === "UNIT_ADMIN") {
-        schoolUnitId = user.schoolUnitId;
-      }
+      const { type, categoryId, paymentMethod, amount, description, schoolUnitId } = req.body;
 
       const result = await this.createTransactionUseCase.execute({
         type,
@@ -33,8 +27,9 @@ export class TransactionController {
         paymentMethod,
         amount: Number(amount),
         description,
-        schoolUnitId: Number(schoolUnitId),
+        schoolUnitId: schoolUnitId !== undefined ? Number(schoolUnitId) : undefined,
         recordedById: user.id,
+        actor: user,
       });
 
       // Log Aktivitas
@@ -58,16 +53,7 @@ export class TransactionController {
   async getAll(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const user = req.user!;
-      const { type, categoryId, startDate, endDate } = req.query;
-      let { schoolUnitId } = req.query;
-
-      // Enforce Unit Isolation
-      if (user.role === "UNIT_ADMIN") {
-        if (schoolUnitId && Number(schoolUnitId) !== user.schoolUnitId) {
-          throw new ForbiddenError("Akses ditolak: Anda tidak memiliki otoritas untuk mengelola unit sekolah ini");
-        }
-        schoolUnitId = user.schoolUnitId?.toString();
-      }
+      const { type, categoryId, startDate, endDate, schoolUnitId } = req.query;
 
       const filter: any = {};
       if (schoolUnitId) filter.schoolUnitId = Number(schoolUnitId);
@@ -81,7 +67,7 @@ export class TransactionController {
       if (parsedDates.endDate) filter.endDate = parsedDates.endDate;
       if (parsedDates.endDateExclusive) filter.endDateExclusive = parsedDates.endDateExclusive;
 
-      const result = await this.getTransactionsUseCase.execute(filter);
+      const result = await this.getTransactionsUseCase.execute(filter, user);
 
       res.status(200).json({
         success: true,

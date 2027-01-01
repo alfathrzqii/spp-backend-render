@@ -15,16 +15,13 @@ export class CategoryController {
   async create(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const user = req.user!;
-      let { name, type, schoolUnitId } = req.body;
-
-      if (user.role === "UNIT_ADMIN") {
-        schoolUnitId = user.schoolUnitId;
-      }
+      const { name, type, schoolUnitId } = req.body;
 
       const result = await this.createCategoryUseCase.execute({
         name,
         type,
         schoolUnitId: schoolUnitId || null,
+        actor: user,
       });
 
       res.status(201).json({
@@ -39,14 +36,7 @@ export class CategoryController {
 
   async getAll(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const user = req.user!;
-      let filter: { schoolUnitIds: (number | null)[] } | undefined;
-
-      if (user.role === "UNIT_ADMIN") {
-        filter = { schoolUnitIds: [null, user.schoolUnitId!] };
-      }
-
-      const result = await this.getCategoriesUseCase.execute(filter);
+      const result = await this.getCategoriesUseCase.execute(undefined, req.user);
 
       res.status(200).json({
         success: true,

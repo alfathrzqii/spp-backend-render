@@ -1,5 +1,4 @@
 import type { Request, Response, NextFunction } from "express";
-import { ForbiddenError } from "../../../domain/errors/AppError.js";
 import type { CreateStudentUseCase } from "../../../application/use-cases/CreateStudentUseCase.js";
 import type { GetStudentsUseCase } from "../../../application/use-cases/GetStudentsUseCase.js";
 import type { UpdateStudentUseCase } from "../../../application/use-cases/UpdateStudentUseCase.js";
@@ -38,11 +37,6 @@ export class StudentController {
         sdExtracurricularIds,
       } = req.body;
 
-      // Isolasi unit sekolah untuk UNIT_ADMIN
-      if (req.user?.role === "UNIT_ADMIN" && schoolUnitId !== req.user.schoolUnitId) {
-        throw new ForbiddenError("Akses ditolak: Anda tidak memiliki otoritas untuk mendaftarkan siswa di unit sekolah ini");
-      }
-
       const student = await this.createStudentUseCase.execute({
         studentNumber,
         name,
@@ -59,6 +53,7 @@ export class StudentController {
         parentEmail,
         parentPhoneNumber,
         sdExtracurricularIds,
+        actor: req.user,
       });
 
       // Log Aktivitas

@@ -218,12 +218,7 @@ export class InvoiceController {
     try {
       const { schoolUnitId, className, status, month, year, search, invoiceType, page = "1", limit = "50" } = req.query;
 
-      let parsedSchoolUnitId: number | undefined;
-      if (req.user?.role === "UNIT_ADMIN") {
-        parsedSchoolUnitId = req.user.schoolUnitId ?? undefined;
-      } else if (schoolUnitId) {
-        parsedSchoolUnitId = parseInt(schoolUnitId as string);
-      }
+      const parsedSchoolUnitId = schoolUnitId ? parseInt(schoolUnitId as string) : undefined;
 
       const result = await this.getAllInvoicesUseCase.execute({
         schoolUnitId: parsedSchoolUnitId,
@@ -235,6 +230,7 @@ export class InvoiceController {
         invoiceType: invoiceType as any,
         page: parseInt(page as string),
         limit: parseInt(limit as string),
+        actor: req.user,
       });
 
       res.status(200).json({

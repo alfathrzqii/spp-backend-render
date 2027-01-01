@@ -3,7 +3,6 @@ import type { CreateReRegistrationTariffUseCase } from "../../../application/use
 import type { GetReRegistrationTariffsUseCase } from "../../../application/use-cases/GetReRegistrationTariffsUseCase.js";
 import type { UpdateReRegistrationTariffUseCase } from "../../../application/use-cases/UpdateReRegistrationTariffUseCase.js";
 import type { DeleteReRegistrationTariffUseCase } from "../../../application/use-cases/DeleteReRegistrationTariffUseCase.js";
-import { ForbiddenError } from "../../../domain/errors/AppError.js";
 import type { IAuditLogger } from "../../../application/ports/IAuditLogger.js";
 import { extractClientIp } from "../utils/requestIp.js";
 
@@ -50,18 +49,13 @@ export class ReRegistrationTariffController {
   async getAll(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       let filter: { schoolUnitId?: number } | undefined;
-      if (req.user?.role === "UNIT_ADMIN") {
-        if (!req.user.schoolUnitId) {
-          throw new ForbiddenError("Akses ditolak: Unit sekolah akun belum dikonfigurasi");
-        }
-        filter = { schoolUnitId: req.user.schoolUnitId };
-      } else if (req.query.schoolUnitId) {
+      if (req.query.schoolUnitId) {
         const parsed = Number(req.query.schoolUnitId);
         if (Number.isInteger(parsed) && parsed > 0) {
           filter = { schoolUnitId: parsed };
         }
       }
-      const result = await this.getUseCase.execute(filter);
+      const result = await this.getUseCase.execute(filter, req.user);
 
       res.status(200).json({
         success: true,

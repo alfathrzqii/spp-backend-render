@@ -3,6 +3,7 @@ import type { ICategoryRepository } from "../../domain/repositories/ICategoryRep
 import type { Transaction } from "../../domain/entities/Transaction.js";
 import type { CategoryType, PaymentMethod } from "../../domain/enums/index.js";
 import { BadRequestError, ForbiddenError } from "../../domain/errors/AppError.js";
+import { resolveWriteUnitScope, type ScopedActor } from "../../domain/services/UnitScopeHelper.js";
 
 export class CreateTransactionUseCase {
   constructor(
@@ -16,10 +17,14 @@ export class CreateTransactionUseCase {
     paymentMethod: PaymentMethod;
     amount: number;
     description?: string;
-    schoolUnitId: number;
+    schoolUnitId?: number | null | undefined;
     recordedById: number;
+    actor?: ScopedActor | undefined;
   }): Promise<Transaction> {
-    if (!Number.isInteger(data.schoolUnitId) || data.schoolUnitId <= 0) {
+    const resolvedUnitId = resolveWriteUnitScope(data.actor, data.schoolUnitId);
+    const schoolUnitId = Number(resolvedUnitId);
+
+    if (!Number.isInteger(schoolUnitId) || schoolUnitId <= 0) {
       throw new BadRequestError("Unit sekolah transaksi wajib diisi dengan ID yang valid");
     }
 
@@ -33,7 +38,7 @@ export class CreateTransactionUseCase {
       throw new BadRequestError("Tipe kategori tidak cocok dengan konteks pencatatan");
     }
 
-    if (category.schoolUnitId !== null && category.schoolUnitId !== data.schoolUnitId) {
+    if (category.schoolUnitId !== null && category.schoolUnitId !== schoolUnitId) {
       throw new ForbiddenError("Akses ditolak: Kategori transaksi tersebut milik unit sekolah lain");
     }
 
@@ -43,7 +48,7 @@ export class CreateTransactionUseCase {
       paymentMethod: data.paymentMethod,
       amount: data.amount,
       description: data.description || null,
-      schoolUnitId: data.schoolUnitId,
+      schoolUnitId,
       recordedById: data.recordedById,
       invoiceId: null,
     });
