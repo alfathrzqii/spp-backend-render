@@ -1,3 +1,4 @@
+import type { Prisma, Role as PrismaRole } from "@prisma/client";
 import prisma from "./prisma.js";
 import type {
   IUserRepository,
@@ -8,10 +9,21 @@ import type {
 import { User } from "../../domain/entities/User.js";
 import type { Role } from "../../domain/enums/Role.js";
 
+interface PrismaUserRow {
+  id: number;
+  name: string;
+  email: string;
+  phoneNumber: string | null;
+  password?: string;
+  role: PrismaRole;
+  schoolUnitId: number | null;
+  className: string | null;
+}
+
 export class PrismaUserRepository implements IUserRepository {
   private prisma = prisma;
 
-  private mapToDomain(userData: any): User {
+  private mapToDomain(userData: PrismaUserRow): User {
     return new User(
       userData.id,
       userData.name,
@@ -32,7 +44,7 @@ export class PrismaUserRepository implements IUserRepository {
         email: finalEmail,
         phoneNumber: data.phoneNumber,
         password: data.passwordHash,
-        role: data.role as any,
+        role: data.role as PrismaRole,
         schoolUnitId: data.schoolUnitId ?? null,
         className: data.className ?? null,
       },
@@ -42,9 +54,9 @@ export class PrismaUserRepository implements IUserRepository {
   }
 
   async findAll(filter?: { role?: Role }): Promise<UserWithSchoolUnit[]> {
-    const where: any = {};
+    const where: Prisma.UserWhereInput = {};
     if (filter?.role) {
-      where.role = filter.role;
+      where.role = filter.role as PrismaRole;
     }
 
     const users = await this.prisma.user.findMany({
@@ -105,12 +117,12 @@ export class PrismaUserRepository implements IUserRepository {
   }
 
   async update(id: number, data: UpdateUserData): Promise<User> {
-    const updatePayload: any = {};
+    const updatePayload: Prisma.UserUncheckedUpdateInput = {};
     if (data.name !== undefined) updatePayload.name = data.name;
-    if (data.email !== undefined) updatePayload.email = data.email;
+    if (data.email !== undefined && data.email !== null) updatePayload.email = data.email;
     if (data.phoneNumber !== undefined) updatePayload.phoneNumber = data.phoneNumber;
     if (data.passwordHash !== undefined) updatePayload.password = data.passwordHash;
-    if (data.role !== undefined) updatePayload.role = data.role as any;
+    if (data.role !== undefined) updatePayload.role = data.role as PrismaRole;
     if (data.schoolUnitId !== undefined) updatePayload.schoolUnitId = data.schoolUnitId;
     if (data.className !== undefined) updatePayload.className = data.className;
 
