@@ -75,21 +75,11 @@ export class PakasirController {
 
   async syncPakasirTransactions(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const user = req.user;
       const { studentNumber } = req.body || req.query;
-
-      let schoolUnitId: number | undefined;
-      let parentId: number | undefined;
-      if (user && (user.role as any) === "UNIT_ADMIN") {
-        schoolUnitId = user.schoolUnitId ?? undefined;
-      } else if (user && (user.role as any) === "PARENT") {
-        parentId = user.id;
-      }
 
       const result = await this.syncPakasirTransactionsUseCase.execute({
         studentNumber: studentNumber ? String(studentNumber) : undefined,
-        schoolUnitId,
-        parentId,
+        actor: req.user,
       });
 
       res.status(200).json({

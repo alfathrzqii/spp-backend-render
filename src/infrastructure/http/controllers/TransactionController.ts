@@ -1,29 +1,25 @@
 import type { Request, Response, NextFunction } from "express";
-import { ForbiddenError } from "../../../domain/errors/AppError.js";
 import { parseWibDateRange } from "../../../domain/services/WibDateHelper.js";
 import type { CreateTransactionUseCase } from "../../../application/use-cases/CreateTransactionUseCase.js";
 import type { GetTransactionsUseCase } from "../../../application/use-cases/GetTransactionsUseCase.js";
 import type { UpdateTransactionUseCase } from "../../../application/use-cases/UpdateTransactionUseCase.js";
 import type { DeleteTransactionUseCase } from "../../../application/use-cases/DeleteTransactionUseCase.js";
-import { logActivity } from "../../utils/activityLogger.js";
+import type { IAuditLogger } from "../../../application/ports/IAuditLogger.js";
+import { extractClientIp } from "../utils/requestIp.js";
 
 export class TransactionController {
   constructor(
     private createTransactionUseCase: CreateTransactionUseCase,
     private getTransactionsUseCase: GetTransactionsUseCase,
     private updateTransactionUseCase?: UpdateTransactionUseCase,
-    private deleteTransactionUseCase?: DeleteTransactionUseCase
+    private deleteTransactionUseCase?: DeleteTransactionUseCase,
+    private auditLogger?: IAuditLogger
   ) {}
 
   async create(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const user = req.user!;
-      let { type, categoryId, paymentMethod, amount, description, schoolUnitId } = req.body;
-
-      // Logic Ekstraksi Hak Akses
-      if (user.role === "UNIT_ADMIN") {
-        schoolUnitId = user.schoolUnitId;
-      }
+      const { type, categoryId, paymentMethod, amount, description, schoolUnitId } = req.body;
 
       const result = await this.createTransactionUseCase.execute({
         type,
@@ -31,17 +27,18 @@ export class TransactionController {
         paymentMethod,
         amount: Number(amount),
         description,
-        schoolUnitId: Number(schoolUnitId),
+        schoolUnitId: schoolUnitId !== undefined ? Number(schoolUnitId) : undefined,
         recordedById: user.id,
+        actor: user,
       });
 
       // Log Aktivitas
-      await logActivity(
-        user.id,
-        "CREATE_TRANSACTION",
-        `Membuat transaksi baru tipe ${type} sebesar Rp ${amount.toLocaleString("id-ID")} dengan metode ${paymentMethod}`,
-        req
-      );
+      await this.auditLogger?.log({
+        userId: user.id,
+        action: "CREATE_TRANSACTION",
+        description: `Membuat transaksi baru tipe ${type} sebesar Rp ${amount.toLocaleString("id-ID")} dengan metode ${paymentMethod}`,
+        ipAddress: extractClientIp(req),
+      });
 
       res.status(201).json({
         success: true,
@@ -56,16 +53,7 @@ export class TransactionController {
   async getAll(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const user = req.user!;
-      const { type, categoryId, startDate, endDate } = req.query;
-      let { schoolUnitId } = req.query;
-
-      // Enforce Unit Isolation
-      if (user.role === "UNIT_ADMIN") {
-        if (schoolUnitId && Number(schoolUnitId) !== user.schoolUnitId) {
-          throw new ForbiddenError("Akses ditolak: Anda tidak memiliki otoritas untuk mengelola unit sekolah ini");
-        }
-        schoolUnitId = user.schoolUnitId?.toString();
-      }
+      const { type, categoryId, startDate, endDate, schoolUnitId } = req.query;
 
       const filter: any = {};
       if (schoolUnitId) filter.schoolUnitId = Number(schoolUnitId);
@@ -79,7 +67,7 @@ export class TransactionController {
       if (parsedDates.endDate) filter.endDate = parsedDates.endDate;
       if (parsedDates.endDateExclusive) filter.endDateExclusive = parsedDates.endDateExclusive;
 
-      const result = await this.getTransactionsUseCase.execute(filter);
+      const result = await this.getTransactionsUseCase.execute(filter, user);
 
       res.status(200).json({
         success: true,
@@ -113,12 +101,12 @@ export class TransactionController {
       const result = await this.updateTransactionUseCase.execute(id, updateData);
 
       // Log Aktivitas
-      await logActivity(
-        user.id,
-        "UPDATE_TRANSACTION",
-        `Mengupdate transaksi (ID: ${id}) dengan data baru: tipe=${type || "tidak berubah"}, nominal=${amount ? "Rp " + amount.toLocaleString("id-ID") : "tidak berubah"}`,
-        req
-      );
+      await this.auditLogger?.log({
+        userId: user.id,
+        action: "UPDATE_TRANSACTION",
+        description: `Mengupdate transaksi (ID: ${id}) dengan data baru: tipe=${type || "tidak berubah"}, nominal=${amount ? "Rp " + amount.toLocaleString("id-ID") : "tidak berubah"}`,
+        ipAddress: extractClientIp(req),
+      });
 
       res.status(200).json({
         success: true,
@@ -142,12 +130,12 @@ export class TransactionController {
       await this.deleteTransactionUseCase.execute(id);
 
       // Log Aktivitas
-      await logActivity(
-        user.id,
-        "DELETE_TRANSACTION",
-        `Menghapus transaksi buku kas dengan ID: ${id}`,
-        req
-      );
+      await this.auditLogger?.log({
+        userId: user.id,
+        action: "DELETE_TRANSACTION",
+        description: `Menghapus transaksi buku kas dengan ID: ${id}`,
+        ipAddress: extractClientIp(req),
+      });
 
       res.status(200).json({
         success: true,

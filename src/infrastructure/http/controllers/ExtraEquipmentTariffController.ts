@@ -3,15 +3,16 @@ import type { CreateExtraEquipmentTariffUseCase } from "../../../application/use
 import type { GetExtraEquipmentTariffsUseCase } from "../../../application/use-cases/GetExtraEquipmentTariffsUseCase.js";
 import type { UpdateExtraEquipmentTariffUseCase } from "../../../application/use-cases/UpdateExtraEquipmentTariffUseCase.js";
 import type { DeleteExtraEquipmentTariffUseCase } from "../../../application/use-cases/DeleteExtraEquipmentTariffUseCase.js";
-import { ForbiddenError } from "../../../domain/errors/AppError.js";
-import { logActivity } from "../../utils/activityLogger.js";
+import type { IAuditLogger } from "../../../application/ports/IAuditLogger.js";
+import { extractClientIp } from "../utils/requestIp.js";
 
 export class ExtraEquipmentTariffController {
   constructor(
     private createUseCase: CreateExtraEquipmentTariffUseCase,
     private getUseCase: GetExtraEquipmentTariffsUseCase,
     private updateUseCase: UpdateExtraEquipmentTariffUseCase,
-    private deleteUseCase: DeleteExtraEquipmentTariffUseCase
+    private deleteUseCase: DeleteExtraEquipmentTariffUseCase,
+    private auditLogger?: IAuditLogger
   ) {}
 
   async create(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -48,12 +49,12 @@ export class ExtraEquipmentTariffController {
 
       // Log Activity
       if (req.user) {
-        await logActivity(
-          req.user.id,
-          "CREATE_EXTRA_EQUIPMENT_TARIFF",
-          `Menambahkan tarif ekstra & peralatan baru untuk unit ID ${schoolUnitId} angkatan ${enrollmentYear} level ${level}`,
-          req
-        );
+        await this.auditLogger?.log({
+          userId: req.user.id,
+          action: "CREATE_EXTRA_EQUIPMENT_TARIFF",
+          description: `Menambahkan tarif ekstra & peralatan baru untuk unit ID ${schoolUnitId} angkatan ${enrollmentYear} level ${level}`,
+          ipAddress: extractClientIp(req),
+        });
       }
 
       res.status(201).json({
@@ -69,18 +70,13 @@ export class ExtraEquipmentTariffController {
   async getAll(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       let filter: { schoolUnitId?: number } | undefined;
-      if (req.user?.role === "UNIT_ADMIN") {
-        if (!req.user.schoolUnitId) {
-          throw new ForbiddenError("Akses ditolak: Unit sekolah akun belum dikonfigurasi");
-        }
-        filter = { schoolUnitId: req.user.schoolUnitId };
-      } else if (req.query.schoolUnitId) {
+      if (req.query.schoolUnitId) {
         const parsed = Number(req.query.schoolUnitId);
         if (Number.isInteger(parsed) && parsed > 0) {
           filter = { schoolUnitId: parsed };
         }
       }
-      const result = await this.getUseCase.execute(filter);
+      const result = await this.getUseCase.execute(filter, req.user);
 
       res.status(200).json({
         success: true,
@@ -120,12 +116,12 @@ export class ExtraEquipmentTariffController {
 
       // Log Activity
       if (req.user) {
-        await logActivity(
-          req.user.id,
-          "UPDATE_EXTRA_EQUIPMENT_TARIFF",
-          `Mengupdate tarif ekstra & peralatan ID: ${id}`,
-          req
-        );
+        await this.auditLogger?.log({
+          userId: req.user.id,
+          action: "UPDATE_EXTRA_EQUIPMENT_TARIFF",
+          description: `Mengupdate tarif ekstra & peralatan ID: ${id}`,
+          ipAddress: extractClientIp(req),
+        });
       }
 
       res.status(200).json({
@@ -145,12 +141,12 @@ export class ExtraEquipmentTariffController {
 
       // Log Activity
       if (req.user) {
-        await logActivity(
-          req.user.id,
-          "DELETE_EXTRA_EQUIPMENT_TARIFF",
-          `Menghapus tarif ekstra & peralatan dengan ID: ${id}`,
-          req
-        );
+        await this.auditLogger?.log({
+          userId: req.user.id,
+          action: "DELETE_EXTRA_EQUIPMENT_TARIFF",
+          description: `Menghapus tarif ekstra & peralatan dengan ID: ${id}`,
+          ipAddress: extractClientIp(req),
+        });
       }
 
       res.status(200).json({

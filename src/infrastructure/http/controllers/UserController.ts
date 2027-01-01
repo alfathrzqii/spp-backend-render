@@ -4,7 +4,8 @@ import type { CreateUserUseCase } from "../../../application/use-cases/CreateUse
 import type { UpdateUserUseCase } from "../../../application/use-cases/UpdateUserUseCase.js";
 import type { DeleteUserUseCase } from "../../../application/use-cases/DeleteUserUseCase.js";
 import type { Role } from "../../../domain/enums/Role.js";
-import { logActivity } from "../../utils/activityLogger.js";
+import type { IAuditLogger } from "../../../application/ports/IAuditLogger.js";
+import { extractClientIp } from "../utils/requestIp.js";
 import { revokeUserSessions } from "../../services/SessionRevocationStore.js";
 
 export class UserController {
@@ -12,7 +13,8 @@ export class UserController {
     private getUsersUseCase: GetUsersUseCase,
     private createUserUseCase: CreateUserUseCase,
     private updateUserUseCase: UpdateUserUseCase,
-    private deleteUserUseCase: DeleteUserUseCase
+    private deleteUserUseCase: DeleteUserUseCase,
+    private auditLogger?: IAuditLogger
   ) {}
 
   async getAll(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -45,12 +47,12 @@ export class UserController {
       });
 
       if (req.user) {
-        await logActivity(
-          req.user.id,
-          "CREATE_USER",
-          `Membuat akun pengguna baru: ${name} (${role}) dengan No HP ${phoneNumber}`,
-          req
-        );
+        await this.auditLogger?.log({
+          userId: req.user.id,
+          action: "CREATE_USER",
+          description: `Membuat akun pengguna baru: ${name} (${role}) dengan No HP ${phoneNumber}`,
+          ipAddress: extractClientIp(req),
+        });
       }
 
       res.status(201).json({
@@ -88,12 +90,12 @@ export class UserController {
       }
 
       if (req.user) {
-        await logActivity(
-          req.user.id,
-          "UPDATE_USER",
-          `Mengupdate data akun pengguna: ${updatedUser.name} (ID: ${userId})`,
-          req
-        );
+        await this.auditLogger?.log({
+          userId: req.user.id,
+          action: "UPDATE_USER",
+          description: `Mengupdate data akun pengguna: ${updatedUser.name} (ID: ${userId})`,
+          ipAddress: extractClientIp(req),
+        });
       }
 
       res.status(200).json({
@@ -120,12 +122,12 @@ export class UserController {
       revokeUserSessions(userId);
 
       if (req.user) {
-        await logActivity(
-          req.user.id,
-          "DELETE_USER",
-          `Menghapus akun pengguna: ${deletedUser.name} (ID: ${userId}, Role: ${deletedUser.role})`,
-          req
-        );
+        await this.auditLogger?.log({
+          userId: req.user.id,
+          action: "DELETE_USER",
+          description: `Menghapus akun pengguna: ${deletedUser.name} (ID: ${userId}, Role: ${deletedUser.role})`,
+          ipAddress: extractClientIp(req),
+        });
       }
 
       res.status(200).json({

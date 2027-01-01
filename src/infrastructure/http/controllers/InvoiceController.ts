@@ -6,7 +6,8 @@ import type { DeleteInvoiceUseCase } from "../../../application/use-cases/Delete
 import type { GetUnpaidInvoicesUseCase } from "../../../application/use-cases/GetUnpaidInvoicesUseCase.js";
 import type { GetClassRecapUseCase } from "../../../application/use-cases/GetClassRecapUseCase.js";
 import type { GetStudentInvoicesUseCase } from "../../../application/use-cases/GetStudentInvoicesUseCase.js";
-import { logActivity } from "../../utils/activityLogger.js";
+import type { IAuditLogger } from "../../../application/ports/IAuditLogger.js";
+import { extractClientIp } from "../utils/requestIp.js";
 
 export class InvoiceController {
   constructor(
@@ -16,18 +17,14 @@ export class InvoiceController {
     private deleteInvoiceUseCase: DeleteInvoiceUseCase,
     private getUnpaidInvoicesUseCase: GetUnpaidInvoicesUseCase,
     private getClassRecapUseCase: GetClassRecapUseCase,
-    private getStudentInvoicesUseCase: GetStudentInvoicesUseCase
+    private getStudentInvoicesUseCase: GetStudentInvoicesUseCase,
+    private auditLogger?: IAuditLogger
   ) {}
 
   async payOffline(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const user = req.user!;
       const { studentNumber, month, year, invoiceType, paymentAmount, paymentMethod } = req.body;
-
-      let method: "CASH" | "TRANSFER" = "CASH";
-      if (paymentMethod && (paymentMethod.toUpperCase() === "TRANSFER" || paymentMethod.toLowerCase() === "tf_manual")) {
-        method = "TRANSFER";
-      }
 
       const result = await this.processOfflinePaymentUseCase.execute({
         studentNumber,
@@ -37,19 +34,19 @@ export class InvoiceController {
         user,
         invoiceType: invoiceType as any,
         paymentAmount: paymentAmount !== undefined ? Number(paymentAmount) : undefined,
-        paymentMethod: method as any,
+        paymentMethod,
       });
 
-      await logActivity(
-        user.id,
-        "PAY_OFFLINE",
-        `Memproses pembayaran ${method} (${invoiceType}) untuk NIS ${studentNumber} periode ${month}/${year} sebesar Rp ${result.amountPaid}`,
-        req
-      );
+      await this.auditLogger?.log({
+        userId: user.id,
+        action: "PAY_OFFLINE",
+        description: `Memproses pembayaran ${result.paymentMethod} (${invoiceType}) untuk NIS ${studentNumber} periode ${month}/${year} sebesar Rp ${result.amountPaid}`,
+        ipAddress: extractClientIp(req),
+      });
 
       res.status(200).json({
         success: true,
-        message: method === "TRANSFER"
+        message: result.paymentMethod === "TRANSFER"
           ? "Pembayaran SPP via transfer bank manual berhasil diproses"
           : "Pembayaran tunai SPP offline berhasil diproses",
         data: result,
@@ -160,15 +157,10 @@ export class InvoiceController {
       const { status, paymentMethod } = req.body;
       const invoiceId = Number.parseInt(id, 10);
 
-      let method: any = "CASH";
-      if (paymentMethod && (paymentMethod.toUpperCase() === "TRANSFER" || paymentMethod.toLowerCase() === "tf_manual")) {
-        method = "TRANSFER";
-      }
-
       const updatedInvoice = await this.updateInvoiceStatusUseCase.execute({
         invoiceId,
         status,
-        paymentMethod: method,
+        paymentMethod,
         recordedById: user.id,
         user: {
           id: user.id,
@@ -177,12 +169,12 @@ export class InvoiceController {
         },
       });
 
-      await logActivity(
-        user.id,
-        "UPDATE_INVOICE_STATUS",
-        `Mengubah status tagihan #${invoiceId} menjadi ${status} (${method})`,
-        req
-      );
+      await this.auditLogger?.log({
+        userId: user.id,
+        action: "UPDATE_INVOICE_STATUS",
+        description: `Mengubah status tagihan #${invoiceId} menjadi ${status} (${paymentMethod || "CASH"})`,
+        ipAddress: extractClientIp(req),
+      });
 
       res.status(200).json({
         success: true,
@@ -206,12 +198,12 @@ export class InvoiceController {
         schoolUnitId: user.schoolUnitId,
       });
 
-      await logActivity(
-        user.id,
-        "DELETE_INVOICE",
-        `Menghapus tagihan #${invoiceId} beserta riwayat transaksi terkait`,
-        req
-      );
+      await this.auditLogger?.log({
+        userId: user.id,
+        action: "DELETE_INVOICE",
+        description: `Menghapus tagihan #${invoiceId} beserta riwayat transaksi terkait`,
+        ipAddress: extractClientIp(req),
+      });
 
       res.status(200).json({
         success: true,
@@ -226,12 +218,7 @@ export class InvoiceController {
     try {
       const { schoolUnitId, className, status, month, year, search, invoiceType, page = "1", limit = "50" } = req.query;
 
-      let parsedSchoolUnitId: number | undefined;
-      if (req.user?.role === "UNIT_ADMIN") {
-        parsedSchoolUnitId = req.user.schoolUnitId ?? undefined;
-      } else if (schoolUnitId) {
-        parsedSchoolUnitId = parseInt(schoolUnitId as string);
-      }
+      const parsedSchoolUnitId = schoolUnitId ? parseInt(schoolUnitId as string) : undefined;
 
       const result = await this.getAllInvoicesUseCase.execute({
         schoolUnitId: parsedSchoolUnitId,
@@ -243,6 +230,7 @@ export class InvoiceController {
         invoiceType: invoiceType as any,
         page: parseInt(page as string),
         limit: parseInt(limit as string),
+        actor: req.user,
       });
 
       res.status(200).json({

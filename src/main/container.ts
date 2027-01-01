@@ -18,8 +18,10 @@ import { PasswordHasher } from "../infrastructure/services/PasswordHasher.js";
 import { TokenService } from "../infrastructure/services/TokenService.js";
 import { PakasirService } from "../infrastructure/services/PakasirService.js";
 import { DokuPaymentGateway } from "../infrastructure/services/DokuPaymentGateway.js";
+import { AuditLoggerService } from "../infrastructure/services/AuditLoggerService.js";
 import { logger } from "../infrastructure/services/WinstonLogger.js";
 import type { ILogger } from "../domain/services/ILogger.js";
+import type { IAuditLogger } from "../application/ports/IAuditLogger.js";
 
 // Use Cases
 import { LoginUseCase } from "../application/use-cases/LoginUseCase.js";
@@ -133,6 +135,10 @@ export class Container {
   public readonly tokenService = new TokenService();
   public readonly pakasirService = new PakasirService();
   public readonly paymentGateway = new DokuPaymentGateway();
+  public readonly auditLogger: IAuditLogger = new AuditLoggerService(
+    this.activityLogRepository,
+    this.logger
+  );
 
   // Use Cases
   public readonly loginUseCase = new LoginUseCase(this.userRepository, this.passwordHasher);
@@ -357,7 +363,8 @@ export class Container {
     this.getUsersUseCase,
     this.createUserUseCase,
     this.updateUserUseCase,
-    this.deleteUserUseCase
+    this.deleteUserUseCase,
+    this.auditLogger
   );
   public readonly categoryController = new CategoryController(
     this.createCategoryUseCase,
@@ -370,7 +377,8 @@ export class Container {
     this.getStudentsUseCase,
     this.updateStudentUseCase,
     this.deleteStudentUseCase,
-    this.importStudentsUseCase
+    this.importStudentsUseCase,
+    this.auditLogger
   );
   public readonly parentController = new ParentController(this.getParentChildrenUseCase);
   public readonly invoiceController = new InvoiceController(
@@ -380,7 +388,8 @@ export class Container {
     this.deleteInvoiceUseCase,
     this.getUnpaidInvoicesUseCase,
     this.getClassRecapUseCase,
-    this.getStudentInvoicesUseCase
+    this.getStudentInvoicesUseCase,
+    this.auditLogger
   );
   public readonly pakasirController = new PakasirController(
     this.createPakasirTransactionUseCase,
@@ -399,14 +408,16 @@ export class Container {
     this.createTransactionUseCase,
     this.getTransactionsUseCase,
     this.updateTransactionUseCase,
-    this.deleteTransactionUseCase
+    this.deleteTransactionUseCase,
+    this.auditLogger
   );
   public readonly activityLogController = new ActivityLogController(this.getActivityLogsUseCase);
   public readonly extraEquipmentTariffController = new ExtraEquipmentTariffController(
     this.createExtraEquipmentTariffUseCase,
     this.getExtraEquipmentTariffsUseCase,
     this.updateExtraEquipmentTariffUseCase,
-    this.deleteExtraEquipmentTariffUseCase
+    this.deleteExtraEquipmentTariffUseCase,
+    this.auditLogger
   );
   public readonly fulldayTariffController = new FulldayTariffController(
     this.createFulldayTariffUseCase,
@@ -418,19 +429,22 @@ export class Container {
     this.createReRegistrationTariffUseCase,
     this.getReRegistrationTariffsUseCase,
     this.updateReRegistrationTariffUseCase,
-    this.deleteReRegistrationTariffUseCase
+    this.deleteReRegistrationTariffUseCase,
+    this.auditLogger
   );
   public readonly sdExtracurricularController = new SdExtracurricularController(
     this.createSdExtracurricularUseCase,
     this.getSdExtracurricularsUseCase,
     this.updateSdExtracurricularUseCase,
-    this.deleteSdExtracurricularUseCase
+    this.deleteSdExtracurricularUseCase,
+    this.auditLogger
   );
   public readonly sppTariffController = new SppTariffController(
     this.createSppTariffUseCase,
     this.getSppTariffsUseCase,
     this.updateSppTariffUseCase,
-    this.deleteSppTariffUseCase
+    this.deleteSppTariffUseCase,
+    this.auditLogger
   );
 }
 

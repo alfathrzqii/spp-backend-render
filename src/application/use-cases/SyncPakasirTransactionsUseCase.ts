@@ -1,11 +1,13 @@
 import type { IInvoiceRepository } from "../../domain/repositories/IInvoiceRepository.js";
 import type { IPakasirService } from "../ports/IPakasirService.js";
 import type { ILogger } from "../../domain/services/ILogger.js";
+import { resolveReadUnitScope, type ScopedActor } from "../../domain/services/UnitScopeHelper.js";
 
 export interface SyncPakasirTransactionsInput {
   studentNumber?: string | undefined;
   schoolUnitId?: number | undefined;
   parentId?: number | undefined;
+  actor?: ScopedActor | undefined;
 }
 
 export class SyncPakasirTransactionsUseCase {
@@ -16,10 +18,16 @@ export class SyncPakasirTransactionsUseCase {
   ) {}
 
   async execute(input: SyncPakasirTransactionsInput) {
+    const scopedSchoolUnitId = resolveReadUnitScope(input.actor, input.schoolUnitId);
+    const scopedParentId =
+      input.actor?.role === "PARENT" && input.actor.id !== undefined
+        ? input.actor.id
+        : input.parentId;
+
     const pendingInvoices = await this.invoiceRepository.findPendingBatchInvoices({
       studentNumber: input.studentNumber,
-      schoolUnitId: input.schoolUnitId,
-      parentId: input.parentId,
+      schoolUnitId: scopedSchoolUnitId,
+      parentId: scopedParentId,
     });
 
     if (pendingInvoices.length === 0) {

@@ -1,5 +1,6 @@
 ﻿import type { IInvoiceRepository } from "../../domain/repositories/IInvoiceRepository.js";
 import type { InvoiceStatus, InvoiceType } from "../../domain/enums/index.js";
+import { resolveReadUnitScope, type ScopedActor } from "../../domain/services/UnitScopeHelper.js";
 
 export interface GetAllInvoicesInput {
   schoolUnitId?: number | undefined;
@@ -11,6 +12,7 @@ export interface GetAllInvoicesInput {
   invoiceType?: InvoiceType | undefined;
   page?: number | undefined;
   limit?: number | undefined;
+  actor?: ScopedActor | undefined;
 }
 
 export interface GetAllInvoicesResult {
@@ -29,6 +31,7 @@ export class GetAllInvoicesUseCase {
   constructor(private invoiceRepository: IInvoiceRepository) {}
 
   async execute(input: GetAllInvoicesInput): Promise<GetAllInvoicesResult> {
+    const scopedUnitId = resolveReadUnitScope(input.actor, input.schoolUnitId);
     const rawPage = Number(input.page);
     const rawLimit = Number(input.limit);
     const page = Number.isFinite(rawPage) && rawPage > 0 ? Math.floor(rawPage) : 1;
@@ -39,7 +42,7 @@ export class GetAllInvoicesUseCase {
     const skip = (page - 1) * limit;
 
     const { invoices, total } = await this.invoiceRepository.findAll({
-      schoolUnitId: input.schoolUnitId,
+      schoolUnitId: scopedUnitId,
       className: input.className,
       status: input.status,
       month: input.month,

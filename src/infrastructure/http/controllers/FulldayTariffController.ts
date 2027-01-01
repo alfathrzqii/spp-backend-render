@@ -3,7 +3,6 @@ import type { CreateFulldayTariffUseCase } from "../../../application/use-cases/
 import type { UpdateFulldayTariffUseCase } from "../../../application/use-cases/UpdateFulldayTariffUseCase.js";
 import type { DeleteFulldayTariffUseCase } from "../../../application/use-cases/DeleteFulldayTariffUseCase.js";
 import type { GetFulldayTariffsUseCase } from "../../../application/use-cases/GetFulldayTariffsUseCase.js";
-import { ForbiddenError } from "../../../domain/errors/AppError.js";
 
 export class FulldayTariffController {
   constructor(
@@ -34,18 +33,13 @@ export class FulldayTariffController {
   async getAll(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       let filter: { schoolUnitId?: number } | undefined;
-      if (req.user?.role === "UNIT_ADMIN") {
-        if (!req.user.schoolUnitId) {
-          throw new ForbiddenError("Akses ditolak: Unit sekolah akun belum dikonfigurasi");
-        }
-        filter = { schoolUnitId: req.user.schoolUnitId };
-      } else if (req.query.schoolUnitId) {
+      if (req.query.schoolUnitId) {
         const parsed = Number(req.query.schoolUnitId);
         if (Number.isInteger(parsed) && parsed > 0) {
           filter = { schoolUnitId: parsed };
         }
       }
-      const result = await this.getFulldayTariffsUseCase.execute(filter);
+      const result = await this.getFulldayTariffsUseCase.execute(filter, req.user);
       res.status(200).json({
         success: true,
         data: result,

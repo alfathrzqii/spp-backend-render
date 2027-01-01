@@ -13,6 +13,7 @@ import {
   resolveExtraEquipmentLevel,
   resolveSchoolUnitCode,
 } from "../../domain/services/FeeCalculationService.js";
+import { normalizeOfflinePaymentMethod } from "../../domain/services/PaymentMethodHelper.js";
 
 export interface ProcessOfflinePaymentInput {
   studentId?: number | undefined;
@@ -27,7 +28,7 @@ export interface ProcessOfflinePaymentInput {
   } | undefined;
   invoiceType?: InvoiceType | undefined;
   paymentAmount?: number | undefined;
-  paymentMethod?: PaymentMethod | undefined;
+  paymentMethod?: PaymentMethod | string | undefined;
 }
 
 export class ProcessOfflinePaymentUseCase {
@@ -50,8 +51,10 @@ export class ProcessOfflinePaymentUseCase {
       user,
       invoiceType = InvoiceType.SPP,
       paymentAmount,
-      paymentMethod = PaymentMethod.CASH,
+      paymentMethod: rawPaymentMethod,
     } = input;
+
+    const paymentMethod = normalizeOfflinePaymentMethod(rawPaymentMethod);
 
     let student: any;
     if (studentId) {
@@ -253,6 +256,7 @@ export class ProcessOfflinePaymentUseCase {
       totalPaid,
       remainingAmount: remainingAmountAfterTx,
       status,
+      paymentMethod,
       transactionId: result.transaction.id,
     };
   }

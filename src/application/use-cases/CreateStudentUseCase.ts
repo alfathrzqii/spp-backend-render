@@ -5,6 +5,7 @@ import type { IPasswordHasher } from "../ports/IPasswordHasher.js";
 import type { Student } from "../../domain/entities/Student.js";
 import { BadRequestError } from "../../domain/errors/AppError.js";
 import { formatBirthDateToDefaultPassword } from "../../domain/services/ParentPasswordHelper.js";
+import { resolveWriteUnitScope, type ScopedActor } from "../../domain/services/UnitScopeHelper.js";
 
 export interface CreateStudentRequest {
   studentNumber: string;
@@ -22,6 +23,7 @@ export interface CreateStudentRequest {
   parentEmail?: string;
   parentPhoneNumber: string;
   sdExtracurricularIds?: number[];
+  actor?: ScopedActor | undefined;
 }
 
 export class CreateStudentUseCase {
@@ -33,6 +35,12 @@ export class CreateStudentUseCase {
   ) {}
 
   async execute(data: CreateStudentRequest): Promise<Student> {
+    resolveWriteUnitScope(data.actor, data.schoolUnitId, {
+      requireMatch: true,
+      mismatchMessage:
+        "Akses ditolak: Anda tidak memiliki otoritas untuk mendaftarkan siswa di unit sekolah ini",
+    });
+
     // 1. Cek duplikasi studentNumber
     const existingStudent = await this.studentRepository.findByStudentNumber(
       data.studentNumber

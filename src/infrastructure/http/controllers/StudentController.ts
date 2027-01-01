@@ -1,11 +1,11 @@
 import type { Request, Response, NextFunction } from "express";
-import { ForbiddenError } from "../../../domain/errors/AppError.js";
 import type { CreateStudentUseCase } from "../../../application/use-cases/CreateStudentUseCase.js";
 import type { GetStudentsUseCase } from "../../../application/use-cases/GetStudentsUseCase.js";
 import type { UpdateStudentUseCase } from "../../../application/use-cases/UpdateStudentUseCase.js";
 import type { DeleteStudentUseCase } from "../../../application/use-cases/DeleteStudentUseCase.js";
 import type { ImportStudentsUseCase } from "../../../application/use-cases/ImportStudentsUseCase.js";
-import { logActivity } from "../../utils/activityLogger.js";
+import type { IAuditLogger } from "../../../application/ports/IAuditLogger.js";
+import { extractClientIp } from "../utils/requestIp.js";
 
 export class StudentController {
   constructor(
@@ -13,7 +13,8 @@ export class StudentController {
     private getStudentsUseCase: GetStudentsUseCase,
     private updateStudentUseCase: UpdateStudentUseCase,
     private deleteStudentUseCase: DeleteStudentUseCase,
-    private importStudentsUseCase?: ImportStudentsUseCase
+    private importStudentsUseCase?: ImportStudentsUseCase,
+    private auditLogger?: IAuditLogger
   ) {}
 
   async create(req: Request, res: Response, next: NextFunction) {
@@ -36,11 +37,6 @@ export class StudentController {
         sdExtracurricularIds,
       } = req.body;
 
-      // Isolasi unit sekolah untuk UNIT_ADMIN
-      if (req.user?.role === "UNIT_ADMIN" && schoolUnitId !== req.user.schoolUnitId) {
-        throw new ForbiddenError("Akses ditolak: Anda tidak memiliki otoritas untuk mendaftarkan siswa di unit sekolah ini");
-      }
-
       const student = await this.createStudentUseCase.execute({
         studentNumber,
         name,
@@ -57,16 +53,17 @@ export class StudentController {
         parentEmail,
         parentPhoneNumber,
         sdExtracurricularIds,
+        actor: req.user,
       });
 
       // Log Aktivitas
       if (req.user) {
-        await logActivity(
-          req.user.id,
-          "CREATE_STUDENT",
-          `Mendaftarkan siswa baru: ${name} (NIS: ${studentNumber}) di kelas ${className}`,
-          req
-        );
+        await this.auditLogger?.log({
+          userId: req.user.id,
+          action: "CREATE_STUDENT",
+          description: `Mendaftarkan siswa baru: ${name} (NIS: ${studentNumber}) di kelas ${className}`,
+          ipAddress: extractClientIp(req),
+        });
       }
 
       return res.status(201).json({
@@ -171,12 +168,12 @@ export class StudentController {
 
       // Log Aktivitas
       if (req.user) {
-        await logActivity(
-          req.user.id,
-          "UPDATE_STUDENT",
-          `Mengupdate data siswa: ${name || student.name} (ID: ${id}) kelas ${className || student.className}`,
-          req
-        );
+        await this.auditLogger?.log({
+          userId: req.user.id,
+          action: "UPDATE_STUDENT",
+          description: `Mengupdate data siswa: ${name || student.name} (ID: ${id}) kelas ${className || student.className}`,
+          ipAddress: extractClientIp(req),
+        });
       }
 
       return res.status(200).json({
@@ -197,12 +194,12 @@ export class StudentController {
 
       // Log Aktivitas
       if (req.user) {
-        await logActivity(
-          req.user.id,
-          "DELETE_STUDENT",
-          `Menghapus data siswa dengan ID: ${id}`,
-          req
-        );
+        await this.auditLogger?.log({
+          userId: req.user.id,
+          action: "DELETE_STUDENT",
+          description: `Menghapus data siswa dengan ID: ${id}`,
+          ipAddress: extractClientIp(req),
+        });
       }
 
       return res.status(200).json({
