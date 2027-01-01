@@ -1,16 +1,17 @@
 import { Router } from "express";
 import { authMiddleware } from "../middlewares/authMiddleware.js";
 import { roleMiddleware } from "../middlewares/roleMiddleware.js";
-import { container } from "../../../main/container.js";
+import type { ActivityLogController } from "../controllers/ActivityLogController.js";
 
-const router = Router();
-const controller = container.activityLogController;
+export function createActivityLogRoutes(controller: ActivityLogController): Router {
+  const router = Router();
 
-router.get(
-  "/",
-  authMiddleware,
-  roleMiddleware(["SUPER_ADMIN"]),
-  controller.getAll.bind(controller)
-);
+  router.get(
+    "/",
+    authMiddleware,
+    roleMiddleware(["SUPER_ADMIN"]),
+    controller.getAll.bind(controller)
+  );
 
-export default router;
+  return router;
+}

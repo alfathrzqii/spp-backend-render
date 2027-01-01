@@ -30,3 +30,21 @@ export const offlinePaymentSchema = z.object({
     paymentMethod: z.enum(["CASH", "TRANSFER", "cash", "transfer", "tf_manual"]).optional(),
   }),
 });
+
+export const invoiceIdParamSchema = z.object({
+  params: z.object({
+    id: z.string().regex(/^\d+$/, { message: "ID tagihan harus berupa angka bulat positif" }),
+  }),
+});
+
+export const updateInvoiceStatusSchema = z.object({
+  params: z.object({
+    id: z.string().regex(/^\d+$/, { message: "ID tagihan harus berupa angka bulat positif" }),
+  }),
+  body: z.object({
+    status: z.enum(["PAID", "PENDING"], {
+      required_error: "Status tagihan wajib diisi (PAID/PENDING)",
+    }),
+    paymentMethod: z.enum(["CASH", "TRANSFER", "cash", "transfer", "tf_manual"]).optional(),
+  }),
+});

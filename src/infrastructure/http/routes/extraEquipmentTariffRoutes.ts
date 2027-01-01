@@ -1,42 +1,47 @@
 import { Router } from "express";
 import { authMiddleware } from "../middlewares/authMiddleware.js";
 import { roleMiddleware } from "../middlewares/roleMiddleware.js";
-import { extraEquipmentTariffSchema, updateExtraEquipmentTariffSchema } from "../schemas/extraEquipmentTariffSchema.js";
+import {
+  extraEquipmentTariffSchema,
+  updateExtraEquipmentTariffSchema,
+} from "../schemas/extraEquipmentTariffSchema.js";
 import { validateRequest } from "../middlewares/validateRequest.js";
-import { container } from "../../../main/container.js";
+import type { ExtraEquipmentTariffController } from "../controllers/ExtraEquipmentTariffController.js";
 
-const router = Router();
-const controller = container.extraEquipmentTariffController;
+export function createExtraEquipmentTariffRoutes(
+  controller: ExtraEquipmentTariffController
+): Router {
+  const router = Router();
 
-// Routes
-router.post(
-  "/",
-  authMiddleware,
-  roleMiddleware(["SUPER_ADMIN"]),
-  validateRequest(extraEquipmentTariffSchema),
-  controller.create.bind(controller)
-);
+  router.post(
+    "/",
+    authMiddleware,
+    roleMiddleware(["SUPER_ADMIN"]),
+    validateRequest(extraEquipmentTariffSchema),
+    controller.create.bind(controller)
+  );
 
-router.get(
-  "/",
-  authMiddleware,
-  roleMiddleware(["SUPER_ADMIN", "UNIT_ADMIN"]),
-  controller.getAll.bind(controller)
-);
+  router.get(
+    "/",
+    authMiddleware,
+    roleMiddleware(["SUPER_ADMIN", "UNIT_ADMIN"]),
+    controller.getAll.bind(controller)
+  );
 
-router.put(
-  "/:id",
-  authMiddleware,
-  roleMiddleware(["SUPER_ADMIN"]),
-  validateRequest(updateExtraEquipmentTariffSchema),
-  controller.update.bind(controller)
-);
+  router.put(
+    "/:id",
+    authMiddleware,
+    roleMiddleware(["SUPER_ADMIN"]),
+    validateRequest(updateExtraEquipmentTariffSchema),
+    controller.update.bind(controller)
+  );
 
-router.delete(
-  "/:id",
-  authMiddleware,
-  roleMiddleware(["SUPER_ADMIN"]),
-  controller.delete.bind(controller)
-);
+  router.delete(
+    "/:id",
+    authMiddleware,
+    roleMiddleware(["SUPER_ADMIN"]),
+    controller.delete.bind(controller)
+  );
 
-export default router;
+  return router;
+}

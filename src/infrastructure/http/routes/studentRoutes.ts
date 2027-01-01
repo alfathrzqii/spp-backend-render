@@ -2,47 +2,55 @@ import { Router } from "express";
 import { authMiddleware } from "../middlewares/authMiddleware.js";
 import { roleMiddleware } from "../middlewares/roleMiddleware.js";
 import { validateRequest } from "../middlewares/validateRequest.js";
-import { createStudentSchema } from "../schemas/studentSchema.js";
-import { container } from "../../../main/container.js";
+import {
+  createStudentSchema,
+  importStudentsSchema,
+  studentIdParamSchema,
+  updateStudentSchema,
+} from "../schemas/studentSchema.js";
+import type { StudentController } from "../controllers/StudentController.js";
 
-const router = Router();
-const studentController = container.studentController;
+export function createStudentRoutes(studentController: StudentController): Router {
+  const router = Router();
 
-// Routes
-router.post(
-  "/",
-  authMiddleware,
-  roleMiddleware(["SUPER_ADMIN", "UNIT_ADMIN"]),
-  validateRequest(createStudentSchema),
-  studentController.create.bind(studentController)
-);
+  router.post(
+    "/",
+    authMiddleware,
+    roleMiddleware(["SUPER_ADMIN", "UNIT_ADMIN"]),
+    validateRequest(createStudentSchema),
+    studentController.create.bind(studentController)
+  );
 
-router.get(
-  "/",
-  authMiddleware,
-  roleMiddleware(["SUPER_ADMIN", "UNIT_ADMIN", "WALI_KELAS"]),
-  studentController.getAll.bind(studentController)
-);
+  router.get(
+    "/",
+    authMiddleware,
+    roleMiddleware(["SUPER_ADMIN", "UNIT_ADMIN", "WALI_KELAS"]),
+    studentController.getAll.bind(studentController)
+  );
 
-router.put(
-  "/:id",
-  authMiddleware,
-  roleMiddleware(["SUPER_ADMIN", "UNIT_ADMIN"]),
-  studentController.update.bind(studentController)
-);
+  router.put(
+    "/:id",
+    authMiddleware,
+    roleMiddleware(["SUPER_ADMIN", "UNIT_ADMIN"]),
+    validateRequest(updateStudentSchema),
+    studentController.update.bind(studentController)
+  );
 
-router.delete(
-  "/:id",
-  authMiddleware,
-  roleMiddleware(["SUPER_ADMIN", "UNIT_ADMIN"]),
-  studentController.delete.bind(studentController)
-);
+  router.delete(
+    "/:id",
+    authMiddleware,
+    roleMiddleware(["SUPER_ADMIN", "UNIT_ADMIN"]),
+    validateRequest(studentIdParamSchema),
+    studentController.delete.bind(studentController)
+  );
 
-router.post(
-  "/import",
-  authMiddleware,
-  roleMiddleware(["SUPER_ADMIN", "UNIT_ADMIN"]),
-  studentController.import.bind(studentController)
-);
+  router.post(
+    "/import",
+    authMiddleware,
+    roleMiddleware(["SUPER_ADMIN", "UNIT_ADMIN"]),
+    validateRequest(importStudentsSchema),
+    studentController.import.bind(studentController)
+  );
 
-export default router;
+  return router;
+}

@@ -1,17 +1,28 @@
 import { Router } from "express";
 import { authMiddleware } from "../middlewares/authMiddleware.js";
 import { roleMiddleware } from "../middlewares/roleMiddleware.js";
-import { container } from "../../../main/container.js";
+import { validateRequest } from "../middlewares/validateRequest.js";
+import {
+  createUserSchema,
+  updateUserSchema,
+  userIdParamSchema,
+} from "../schemas/userSchema.js";
+import type { UserController } from "../controllers/UserController.js";
 
-const router = Router();
-const userController = container.userController;
+export function createUserRoutes(userController: UserController): Router {
+  const router = Router();
 
-// Rute Pengelolaan Pengguna (Hanya SUPER_ADMIN)
-router.use(authMiddleware, roleMiddleware(["SUPER_ADMIN"]));
+  // Rute Pengelolaan Pengguna (Hanya SUPER_ADMIN)
+  router.use(authMiddleware, roleMiddleware(["SUPER_ADMIN"]));
 
-router.get("/", userController.getAll.bind(userController));
-router.post("/", userController.create.bind(userController));
-router.put("/:id", userController.update.bind(userController));
-router.delete("/:id", userController.delete.bind(userController));
+  router.get("/", userController.getAll.bind(userController));
+  router.post("/", validateRequest(createUserSchema), userController.create.bind(userController));
+  router.put("/:id", validateRequest(updateUserSchema), userController.update.bind(userController));
+  router.delete(
+    "/:id",
+    validateRequest(userIdParamSchema),
+    userController.delete.bind(userController)
+  );
 
-export default router;
+  return router;
+}
