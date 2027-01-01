@@ -8,6 +8,7 @@ import { requestContextMiddleware } from "../infrastructure/http/middlewares/req
 import httpLogger from "../infrastructure/http/middlewares/httpLogger.js";
 import { mountApiRoutes } from "./mountRoutes.js";
 import { createHealthRoutes } from "../infrastructure/http/routes/healthRoutes.js";
+import { createDocsRoutes } from "../infrastructure/http/routes/docsRoutes.js";
 
 import { errorHandler } from "../infrastructure/http/middlewares/errorHandler.js";
 import { captureRawBody } from "../infrastructure/http/middlewares/rawBodyCapture.js";
@@ -38,6 +39,7 @@ app.use("/api/payments", createPaymentGatewayRoutes(container.paymentGatewayCont
 const healthRoutes = createHealthRoutes(container.healthCheckController);
 app.use("/health", healthRoutes);
 app.use("/api/health", healthRoutes);
+app.use("/api/docs", createDocsRoutes(container.authMiddlewares));
 mountApiRoutes(app);
 
 // Global Error Handler
