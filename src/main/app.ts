@@ -9,6 +9,9 @@ import { mountApiRoutes } from "./mountRoutes.js";
 import healthRoutes from "../infrastructure/http/routes/healthRoutes.js";
 
 import { errorHandler } from "../infrastructure/http/middlewares/errorHandler.js";
+import { captureRawBody } from "../infrastructure/http/middlewares/rawBodyCapture.js";
+import { createPaymentGatewayRoutes } from "../infrastructure/http/routes/paymentGatewayRoutes.js";
+import { container } from "./container.js";
 
 const app = express();
 
@@ -20,11 +23,14 @@ app.use(
   })
 );
 app.use(httpLogger);
-app.use(express.json());
+app.use(express.json({ verify: captureRawBody }));
 app.use(express.urlencoded({ extended: true }));
 app.use(cors(corsOptions));
 app.use(cookieParser());
 app.use(csrfProtection);
+
+// Online Payment Gateway Routes (DOKU - fail-closed until ONLINE_PAYMENT_ENABLED=true)
+app.use("/api/payments", createPaymentGatewayRoutes(container.paymentGatewayController));
 
 // Routes
 app.use("/health", healthRoutes);
