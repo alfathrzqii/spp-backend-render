@@ -1,12 +1,13 @@
 // datasource menentukan koneksi ke database Anda.
-// Anda dapat mengganti provider ke "mysql" atau "postgresql" sesuai kebutuhan stack Anda.
+// URL koneksi dikonfigurasi di prisma.config.ts (Prisma 7).
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
 }
 
 generator client {
-  provider = "prisma-client-js"
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  importFileExtension = "js"
 }
 
 // ==========================================

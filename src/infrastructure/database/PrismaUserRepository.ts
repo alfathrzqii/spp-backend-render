@@ -1,4 +1,4 @@
-import type { Prisma, Role as PrismaRole } from "@prisma/client";
+import type { Prisma, Role as PrismaRole } from "../../generated/prisma/client.js";
 import prisma from "./prisma.js";
 import type {
   IUserRepository,

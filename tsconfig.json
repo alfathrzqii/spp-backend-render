@@ -41,5 +41,5 @@
     "skipLibCheck": true,
     "typeRoots": ["./node_modules/@types", "./src/@types"]
   },
-  "exclude": ["dist", "node_modules", "prisma", "vitest.config.ts", "api", "src/**/*.test.ts", "src/**/__mocks__/**/*.ts", "scratch"]
+  "exclude": ["dist", "node_modules", "prisma", "prisma.config.ts", "scripts", "vitest.config.ts", "api", "src/**/*.test.ts", "src/**/__mocks__/**/*.ts", "scratch"]
 }
