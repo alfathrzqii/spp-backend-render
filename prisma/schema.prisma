@@ -81,20 +81,41 @@ model SchoolUnit {
 }
 
 model User {
-  id           Int         @id @default(autoincrement())
-  name         String      @db.VarChar(255)
-  email        String      @unique @db.VarChar(255)
-  phoneNumber  String?     @unique @map("phone_number") @db.VarChar(20)
-  password     String      @db.VarChar(255)
-  role         Role
-  schoolUnitId Int?        @map("school_unit_id")
-  schoolUnit   SchoolUnit?   @relation(fields: [schoolUnitId], references: [id])
-  className    String?     @map("class_name") @db.VarChar(50)
-  transactions Transaction[] @relation("RecorderToTransactions")
-  students     Student[]     @relation("ParentToStudents")
-  activityLogs ActivityLog[]
+  id                 Int            @id @default(autoincrement())
+  name               String         @db.VarChar(255)
+  email              String         @unique @db.VarChar(255)
+  phoneNumber        String?        @unique @map("phone_number") @db.VarChar(20)
+  password           String         @db.VarChar(255)
+  role               Role
+  schoolUnitId       Int?           @map("school_unit_id")
+  schoolUnit         SchoolUnit?    @relation(fields: [schoolUnitId], references: [id])
+  className          String?        @map("class_name") @db.VarChar(50)
+  tokenVersion       Int            @default(0) @map("token_version")
+  mustChangePassword Boolean        @default(false) @map("must_change_password")
+  transactions       Transaction[]  @relation("RecorderToTransactions")
+  students           Student[]      @relation("ParentToStudents")
+  activityLogs       ActivityLog[]
+  refreshTokens      RefreshToken[]
 
   @@map("users")
+}
+
+model RefreshToken {
+  id        Int       @id @default(autoincrement())
+  tokenHash String    @unique @map("token_hash") @db.VarChar(64)
+  familyId  String    @map("family_id") @db.VarChar(64)
+  userId    Int       @map("user_id")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  ipAddress String?   @map("ip_address") @db.VarChar(64)
+  userAgent String?   @map("user_agent") @db.VarChar(255)
+
+  @@index([userId])
+  @@index([familyId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
 }
 
 model SppTariff {

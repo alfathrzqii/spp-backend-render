@@ -18,6 +18,8 @@ interface PrismaUserRow {
   role: PrismaRole;
   schoolUnitId: number | null;
   className: string | null;
+  tokenVersion?: number;
+  mustChangePassword?: boolean;
 }
 
 export class PrismaUserRepository implements IUserRepository {
@@ -32,7 +34,9 @@ export class PrismaUserRepository implements IUserRepository {
       userData.password !== undefined ? userData.password : undefined,
       userData.role as Role,
       userData.schoolUnitId,
-      userData.className || null
+      userData.className || null,
+      userData.tokenVersion ?? 0,
+      userData.mustChangePassword ?? false
     );
   }
 
@@ -69,6 +73,8 @@ export class PrismaUserRepository implements IUserRepository {
         role: true,
         schoolUnitId: true,
         className: true,
+        tokenVersion: true,
+        mustChangePassword: true,
         schoolUnit: { select: { name: true } },
       },
       orderBy: { name: "asc" },
@@ -125,6 +131,12 @@ export class PrismaUserRepository implements IUserRepository {
     if (data.role !== undefined) updatePayload.role = data.role as PrismaRole;
     if (data.schoolUnitId !== undefined) updatePayload.schoolUnitId = data.schoolUnitId;
     if (data.className !== undefined) updatePayload.className = data.className;
+    if (data.mustChangePassword !== undefined) {
+      updatePayload.mustChangePassword = data.mustChangePassword;
+    }
+    if (data.incrementTokenVersion) {
+      updatePayload.tokenVersion = { increment: 1 };
+    }
 
     const updated = await this.prisma.user.update({
       where: { id },
@@ -132,6 +144,15 @@ export class PrismaUserRepository implements IUserRepository {
     });
 
     return this.mapToDomain(updated);
+  }
+
+  async incrementTokenVersion(id: number): Promise<number> {
+    const updated = await this.prisma.user.update({
+      where: { id },
+      data: { tokenVersion: { increment: 1 } },
+      select: { tokenVersion: true },
+    });
+    return updated.tokenVersion;
   }
 
   async delete(id: number): Promise<void> {
