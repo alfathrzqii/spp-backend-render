@@ -3,14 +3,16 @@ import type { CreateSdExtracurricularUseCase } from "../../../application/use-ca
 import type { GetSdExtracurricularsUseCase } from "../../../application/use-cases/GetSdExtracurricularsUseCase.js";
 import type { UpdateSdExtracurricularUseCase } from "../../../application/use-cases/UpdateSdExtracurricularUseCase.js";
 import type { DeleteSdExtracurricularUseCase } from "../../../application/use-cases/DeleteSdExtracurricularUseCase.js";
-import { logActivity } from "../../utils/activityLogger.js";
+import type { IAuditLogger } from "../../../application/ports/IAuditLogger.js";
+import { extractClientIp } from "../utils/requestIp.js";
 
 export class SdExtracurricularController {
   constructor(
     private createUseCase: CreateSdExtracurricularUseCase,
     private getUseCase: GetSdExtracurricularsUseCase,
     private updateUseCase: UpdateSdExtracurricularUseCase,
-    private deleteUseCase: DeleteSdExtracurricularUseCase
+    private deleteUseCase: DeleteSdExtracurricularUseCase,
+    private auditLogger?: IAuditLogger
   ) {}
 
   async create(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -22,12 +24,12 @@ export class SdExtracurricularController {
       const result = await this.createUseCase.execute(payload);
 
       if (req.user) {
-        await logActivity(
-          req.user.id,
-          "CREATE_SD_EXTRACURRICULAR",
-          `Menambahkan eskul SD baru: ${result.name} dengan tarif ${result.fee}`,
-          req
-        );
+        await this.auditLogger?.log({
+          userId: req.user.id,
+          action: "CREATE_SD_EXTRACURRICULAR",
+          description: `Menambahkan eskul SD baru: ${result.name} dengan tarif ${result.fee}`,
+          ipAddress: extractClientIp(req),
+        });
       }
 
       res.status(201).json({
@@ -66,12 +68,12 @@ export class SdExtracurricularController {
       const result = await this.updateUseCase.execute(Number(id), updateData);
 
       if (req.user) {
-        await logActivity(
-          req.user.id,
-          "UPDATE_SD_EXTRACURRICULAR",
-          `Mengupdate eskul SD ID: ${id} menjadi ${result.name}`,
-          req
-        );
+        await this.auditLogger?.log({
+          userId: req.user.id,
+          action: "UPDATE_SD_EXTRACURRICULAR",
+          description: `Mengupdate eskul SD ID: ${id} menjadi ${result.name}`,
+          ipAddress: extractClientIp(req),
+        });
       }
 
       res.status(200).json({
@@ -90,12 +92,12 @@ export class SdExtracurricularController {
       await this.deleteUseCase.execute(Number(id));
 
       if (req.user) {
-        await logActivity(
-          req.user.id,
-          "DELETE_SD_EXTRACURRICULAR",
-          `Menghapus eskul SD ID: ${id}`,
-          req
-        );
+        await this.auditLogger?.log({
+          userId: req.user.id,
+          action: "DELETE_SD_EXTRACURRICULAR",
+          description: `Menghapus eskul SD ID: ${id}`,
+          ipAddress: extractClientIp(req),
+        });
       }
 
       res.status(200).json({

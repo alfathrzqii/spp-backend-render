@@ -6,7 +6,8 @@ import type { DeleteInvoiceUseCase } from "../../../application/use-cases/Delete
 import type { GetUnpaidInvoicesUseCase } from "../../../application/use-cases/GetUnpaidInvoicesUseCase.js";
 import type { GetClassRecapUseCase } from "../../../application/use-cases/GetClassRecapUseCase.js";
 import type { GetStudentInvoicesUseCase } from "../../../application/use-cases/GetStudentInvoicesUseCase.js";
-import { logActivity } from "../../utils/activityLogger.js";
+import type { IAuditLogger } from "../../../application/ports/IAuditLogger.js";
+import { extractClientIp } from "../utils/requestIp.js";
 
 export class InvoiceController {
   constructor(
@@ -16,7 +17,8 @@ export class InvoiceController {
     private deleteInvoiceUseCase: DeleteInvoiceUseCase,
     private getUnpaidInvoicesUseCase: GetUnpaidInvoicesUseCase,
     private getClassRecapUseCase: GetClassRecapUseCase,
-    private getStudentInvoicesUseCase: GetStudentInvoicesUseCase
+    private getStudentInvoicesUseCase: GetStudentInvoicesUseCase,
+    private auditLogger?: IAuditLogger
   ) {}
 
   async payOffline(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -40,12 +42,12 @@ export class InvoiceController {
         paymentMethod: method as any,
       });
 
-      await logActivity(
-        user.id,
-        "PAY_OFFLINE",
-        `Memproses pembayaran ${method} (${invoiceType}) untuk NIS ${studentNumber} periode ${month}/${year} sebesar Rp ${result.amountPaid}`,
-        req
-      );
+      await this.auditLogger?.log({
+        userId: user.id,
+        action: "PAY_OFFLINE",
+        description: `Memproses pembayaran ${method} (${invoiceType}) untuk NIS ${studentNumber} periode ${month}/${year} sebesar Rp ${result.amountPaid}`,
+        ipAddress: extractClientIp(req),
+      });
 
       res.status(200).json({
         success: true,
@@ -177,12 +179,12 @@ export class InvoiceController {
         },
       });
 
-      await logActivity(
-        user.id,
-        "UPDATE_INVOICE_STATUS",
-        `Mengubah status tagihan #${invoiceId} menjadi ${status} (${method})`,
-        req
-      );
+      await this.auditLogger?.log({
+        userId: user.id,
+        action: "UPDATE_INVOICE_STATUS",
+        description: `Mengubah status tagihan #${invoiceId} menjadi ${status} (${method})`,
+        ipAddress: extractClientIp(req),
+      });
 
       res.status(200).json({
         success: true,
@@ -206,12 +208,12 @@ export class InvoiceController {
         schoolUnitId: user.schoolUnitId,
       });
 
-      await logActivity(
-        user.id,
-        "DELETE_INVOICE",
-        `Menghapus tagihan #${invoiceId} beserta riwayat transaksi terkait`,
-        req
-      );
+      await this.auditLogger?.log({
+        userId: user.id,
+        action: "DELETE_INVOICE",
+        description: `Menghapus tagihan #${invoiceId} beserta riwayat transaksi terkait`,
+        ipAddress: extractClientIp(req),
+      });
 
       res.status(200).json({
         success: true,

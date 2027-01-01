@@ -5,14 +5,16 @@ import type { CreateTransactionUseCase } from "../../../application/use-cases/Cr
 import type { GetTransactionsUseCase } from "../../../application/use-cases/GetTransactionsUseCase.js";
 import type { UpdateTransactionUseCase } from "../../../application/use-cases/UpdateTransactionUseCase.js";
 import type { DeleteTransactionUseCase } from "../../../application/use-cases/DeleteTransactionUseCase.js";
-import { logActivity } from "../../utils/activityLogger.js";
+import type { IAuditLogger } from "../../../application/ports/IAuditLogger.js";
+import { extractClientIp } from "../utils/requestIp.js";
 
 export class TransactionController {
   constructor(
     private createTransactionUseCase: CreateTransactionUseCase,
     private getTransactionsUseCase: GetTransactionsUseCase,
     private updateTransactionUseCase?: UpdateTransactionUseCase,
-    private deleteTransactionUseCase?: DeleteTransactionUseCase
+    private deleteTransactionUseCase?: DeleteTransactionUseCase,
+    private auditLogger?: IAuditLogger
   ) {}
 
   async create(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -36,12 +38,12 @@ export class TransactionController {
       });
 
       // Log Aktivitas
-      await logActivity(
-        user.id,
-        "CREATE_TRANSACTION",
-        `Membuat transaksi baru tipe ${type} sebesar Rp ${amount.toLocaleString("id-ID")} dengan metode ${paymentMethod}`,
-        req
-      );
+      await this.auditLogger?.log({
+        userId: user.id,
+        action: "CREATE_TRANSACTION",
+        description: `Membuat transaksi baru tipe ${type} sebesar Rp ${amount.toLocaleString("id-ID")} dengan metode ${paymentMethod}`,
+        ipAddress: extractClientIp(req),
+      });
 
       res.status(201).json({
         success: true,
@@ -113,12 +115,12 @@ export class TransactionController {
       const result = await this.updateTransactionUseCase.execute(id, updateData);
 
       // Log Aktivitas
-      await logActivity(
-        user.id,
-        "UPDATE_TRANSACTION",
-        `Mengupdate transaksi (ID: ${id}) dengan data baru: tipe=${type || "tidak berubah"}, nominal=${amount ? "Rp " + amount.toLocaleString("id-ID") : "tidak berubah"}`,
-        req
-      );
+      await this.auditLogger?.log({
+        userId: user.id,
+        action: "UPDATE_TRANSACTION",
+        description: `Mengupdate transaksi (ID: ${id}) dengan data baru: tipe=${type || "tidak berubah"}, nominal=${amount ? "Rp " + amount.toLocaleString("id-ID") : "tidak berubah"}`,
+        ipAddress: extractClientIp(req),
+      });
 
       res.status(200).json({
         success: true,
@@ -142,12 +144,12 @@ export class TransactionController {
       await this.deleteTransactionUseCase.execute(id);
 
       // Log Aktivitas
-      await logActivity(
-        user.id,
-        "DELETE_TRANSACTION",
-        `Menghapus transaksi buku kas dengan ID: ${id}`,
-        req
-      );
+      await this.auditLogger?.log({
+        userId: user.id,
+        action: "DELETE_TRANSACTION",
+        description: `Menghapus transaksi buku kas dengan ID: ${id}`,
+        ipAddress: extractClientIp(req),
+      });
 
       res.status(200).json({
         success: true,

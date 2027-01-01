@@ -4,14 +4,16 @@ import type { GetReRegistrationTariffsUseCase } from "../../../application/use-c
 import type { UpdateReRegistrationTariffUseCase } from "../../../application/use-cases/UpdateReRegistrationTariffUseCase.js";
 import type { DeleteReRegistrationTariffUseCase } from "../../../application/use-cases/DeleteReRegistrationTariffUseCase.js";
 import { ForbiddenError } from "../../../domain/errors/AppError.js";
-import { logActivity } from "../../utils/activityLogger.js";
+import type { IAuditLogger } from "../../../application/ports/IAuditLogger.js";
+import { extractClientIp } from "../utils/requestIp.js";
 
 export class ReRegistrationTariffController {
   constructor(
     private createUseCase: CreateReRegistrationTariffUseCase,
     private getUseCase: GetReRegistrationTariffsUseCase,
     private updateUseCase: UpdateReRegistrationTariffUseCase,
-    private deleteUseCase: DeleteReRegistrationTariffUseCase
+    private deleteUseCase: DeleteReRegistrationTariffUseCase,
+    private auditLogger?: IAuditLogger
   ) {}
 
   async create(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -27,12 +29,12 @@ export class ReRegistrationTariffController {
 
       // Log Activity
       if (req.user) {
-        await logActivity(
-          req.user.id,
-          "CREATE_REREG_TARIFF",
-          `Menambahkan tarif daftar ulang baru untuk unit ID ${schoolUnitId} angkatan ${enrollmentYear}`,
-          req
-        );
+        await this.auditLogger?.log({
+          userId: req.user.id,
+          action: "CREATE_REREG_TARIFF",
+          description: `Menambahkan tarif daftar ulang baru untuk unit ID ${schoolUnitId} angkatan ${enrollmentYear}`,
+          ipAddress: extractClientIp(req),
+        });
       }
 
       res.status(201).json({
@@ -83,12 +85,12 @@ export class ReRegistrationTariffController {
 
       // Log Activity
       if (req.user) {
-        await logActivity(
-          req.user.id,
-          "UPDATE_REREG_TARIFF",
-          `Mengupdate tarif daftar ulang ID: ${id}`,
-          req
-        );
+        await this.auditLogger?.log({
+          userId: req.user.id,
+          action: "UPDATE_REREG_TARIFF",
+          description: `Mengupdate tarif daftar ulang ID: ${id}`,
+          ipAddress: extractClientIp(req),
+        });
       }
 
       res.status(200).json({
@@ -108,12 +110,12 @@ export class ReRegistrationTariffController {
 
       // Log Activity
       if (req.user) {
-        await logActivity(
-          req.user.id,
-          "DELETE_REREG_TARIFF",
-          `Menghapus tarif daftar ulang dengan ID: ${id}`,
-          req
-        );
+        await this.auditLogger?.log({
+          userId: req.user.id,
+          action: "DELETE_REREG_TARIFF",
+          description: `Menghapus tarif daftar ulang dengan ID: ${id}`,
+          ipAddress: extractClientIp(req),
+        });
       }
 
       res.status(200).json({
