@@ -59,15 +59,21 @@ describe("errorHandler middleware", () => {
     }
   });
 
-  it("should redact raw internal 500 error messages in production", () => {
+  it("should redact raw internal 500 error messages in production and include requestId", () => {
     process.env["NODE_ENV"] = "production";
     const res = createMockRes();
-    errorHandler(new Error("relation \"secret_table\" does not exist"), {} as any, res, vi.fn());
+    errorHandler(
+      new Error("relation \"secret_table\" does not exist"),
+      { requestId: "req-trace-12345678", method: "GET", originalUrl: "/api/test" } as any,
+      res,
+      vi.fn()
+    );
 
     expect(res.statusCode).toBe(500);
     expect(res.body).toEqual({
       success: false,
       message: "Terjadi kesalahan internal pada server",
+      requestId: "req-trace-12345678",
     });
   });
 });

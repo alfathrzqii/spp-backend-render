@@ -2,6 +2,7 @@ import "dotenv/config";
 import app from "./app.js";
 import { disconnectDatabase } from "../infrastructure/database/prisma.js";
 import { logger } from "../infrastructure/services/WinstonLogger.js";
+import { notifyCriticalError } from "../infrastructure/services/AlertNotifier.js";
 
 const PORT = process.env["PORT"] || 3000;
 
@@ -56,11 +57,20 @@ process.on("SIGINT", () => handleShutdown("SIGINT"));
 // Tangani unexpected fatal errors agar tercatat di log
 process.on("uncaughtException", (error: Error) => {
   logger.error("Uncaught Exception terdeteksi", error.stack || error.message);
+  notifyCriticalError({
+    title: "Fatal Uncaught Exception",
+    message: error.message || "Uncaught Exception",
+  });
   handleShutdown("uncaughtException");
 });
 
 process.on("unhandledRejection", (reason: unknown) => {
   const trace = reason instanceof Error ? reason.stack : String(reason);
+  const msg = reason instanceof Error ? reason.message : String(reason);
   logger.error("Unhandled Rejection terdeteksi", trace);
+  notifyCriticalError({
+    title: "Fatal Unhandled Rejection",
+    message: msg,
+  });
   handleShutdown("unhandledRejection");
 });
