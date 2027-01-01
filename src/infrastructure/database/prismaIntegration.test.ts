@@ -4,6 +4,10 @@ import { PrismaStudentRepository } from "./PrismaStudentRepository.js";
 import { PrismaInvoiceRepository } from "./PrismaInvoiceRepository.js";
 import { PrismaTransactionRepository } from "./PrismaTransactionRepository.js";
 import { PrismaPaymentOrderRepository } from "./PrismaPaymentOrderRepository.js";
+import { PrismaUserRepository } from "./PrismaUserRepository.js";
+import { PrismaActivityLogRepository } from "./PrismaActivityLogRepository.js";
+import { PrismaFulldayTariffRepository } from "./PrismaFulldayTariffRepository.js";
+import { errorHandler } from "../http/middlewares/errorHandler.js";
 import { parseWibDateRange } from "../../domain/services/WibDateHelper.js";
 import {
   CategoryType,
@@ -11,6 +15,7 @@ import {
   InvoiceType,
   PaymentMethod,
   PaymentOrderStatus,
+  Role,
 } from "../../domain/enums/index.js";
 
 const INTEGRATION_URL = process.env["INTEGRATION_DATABASE_URL"]?.trim();
@@ -30,6 +35,9 @@ describe.runIf(Boolean(INTEGRATION_URL))("PostgreSQL 17 Repository Integration T
   const invoiceRepo = new PrismaInvoiceRepository();
   const transactionRepo = new PrismaTransactionRepository();
   const paymentOrderRepo = new PrismaPaymentOrderRepository();
+  const userRepo = new PrismaUserRepository();
+  const activityLogRepo = new PrismaActivityLogRepository();
+  const fulldayTariffRepo = new PrismaFulldayTariffRepository();
 
   let unitSdId: number;
   let adminUserId: number;
@@ -76,6 +84,8 @@ describe.runIf(Boolean(INTEGRATION_URL))("PostgreSQL 17 Repository Integration T
       await prisma.transaction.deleteMany({});
       await prisma.invoice.deleteMany({});
       await prisma.student.deleteMany({});
+      await prisma.activityLog.deleteMany({});
+      await prisma.fulldayTariff.deleteMany({});
       await prisma.category.deleteMany({});
       await prisma.user.deleteMany({});
       await prisma.schoolUnit.deleteMany({});
@@ -338,5 +348,92 @@ describe.runIf(Boolean(INTEGRATION_URL))("PostgreSQL 17 Repository Integration T
     const txRows = await prisma.transaction.findMany({ where: { invoiceId } });
     expect(txRows).toHaveLength(1);
     expect(txRows[0]?.paymentMethod).toBe("DOKU");
+  });
+
+  it("PrismaUserRepository & PrismaActivityLogRepository persist records and surface real P2002 mapped to 409", async () => {
+    const created = await userRepo.create({
+      name: "Bendahara Integration",
+      email: "bendahara-int@test.local",
+      phoneNumber: "0890000888",
+      passwordHash: "secret_hash_should_not_leak",
+      role: Role.UNIT_ADMIN,
+      schoolUnitId: unitSdId,
+    });
+
+    const users = await userRepo.findAll({ role: Role.UNIT_ADMIN });
+    const found = users.find((u) => u.id === created.id);
+    expect(found).toBeDefined();
+    expect(found?.password).toBeUndefined();
+
+    // Trigger real PostgreSQL unique constraint violation via Prisma 7 @prisma/adapter-pg
+    let caughtError: unknown;
+    try {
+      await userRepo.create({
+        name: "Duplicate Email User",
+        email: "bendahara-int@test.local",
+        phoneNumber: "0890000889",
+        passwordHash: "another_hash",
+        role: Role.UNIT_ADMIN,
+        schoolUnitId: unitSdId,
+      });
+    } catch (err) {
+      caughtError = err;
+    }
+
+    expect(caughtError).toBeDefined();
+    expect((caughtError as { code?: string }).code).toBe("P2002");
+
+    // Verify global errorHandler maps the real Prisma 7 driver-adapter P2002 to HTTP 409
+    let mappedStatus = 0;
+    let mappedBody: unknown;
+    const mockRes = {
+      status(code: number) {
+        mappedStatus = code;
+        return this;
+      },
+      json(payload: unknown) {
+        mappedBody = payload;
+        return this;
+      },
+    };
+    errorHandler(caughtError, {} as never, mockRes as never, (() => {}) as never);
+    expect(mappedStatus).toBe(409);
+    expect((mappedBody as { success?: boolean }).success).toBe(false);
+
+    // ActivityLog write + case-insensitive search query
+    await activityLogRepo.create({
+      userId: created.id,
+      action: "CREATE_USER",
+      description: "Integration audit check for Bendahara",
+      ipAddress: "127.0.0.1",
+    });
+
+    const { logs, total } = await activityLogRepo.findManyWithCount({
+      action: "CREATE_USER",
+      search: "bendahara",
+      take: 10,
+      skip: 0,
+    });
+    expect(total).toBeGreaterThanOrEqual(1);
+    expect(logs[0]?.user?.email).toBe("bendahara-int@test.local");
+  });
+
+  it("PrismaFulldayTariffRepository handles CRUD and maps real P2025 delete miss to false", async () => {
+    const tariff = await fulldayTariffRepo.create({
+      schoolUnitId: unitSdId,
+      enrollmentYear: 2027,
+      monthlyFee: 175000,
+    });
+    expect(tariff.monthlyFee).toBe(175000);
+
+    const lookedUp = await fulldayTariffRepo.findByUnitAndYear(unitSdId, 2027);
+    expect(lookedUp?.id).toBe(tariff.id);
+
+    const updated = await fulldayTariffRepo.update(tariff.id, { monthlyFee: 190000 });
+    expect(updated.monthlyFee).toBe(190000);
+
+    expect(await fulldayTariffRepo.delete(tariff.id)).toBe(true);
+    // Real Prisma 7 P2025 error caught and converted to false
+    expect(await fulldayTariffRepo.delete(9999999)).toBe(false);
   });
 });
