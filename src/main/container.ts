@@ -16,6 +16,7 @@ import { PrismaRefreshTokenRepository } from "../infrastructure/database/PrismaR
 
 // Services (Infrastructure)
 import { PasswordHasher } from "../infrastructure/services/PasswordHasher.js";
+import { TemporaryPasswordGenerator } from "../infrastructure/services/TemporaryPasswordGenerator.js";
 import { TokenService } from "../infrastructure/services/TokenService.js";
 import { PakasirService } from "../infrastructure/services/PakasirService.js";
 import { DokuPaymentGateway } from "../infrastructure/services/DokuPaymentGateway.js";
@@ -29,6 +30,8 @@ import { LoginUseCase } from "../application/use-cases/LoginUseCase.js";
 import { CreateSessionUseCase } from "../application/use-cases/CreateSessionUseCase.js";
 import { RefreshSessionUseCase } from "../application/use-cases/RefreshSessionUseCase.js";
 import { LogoutUseCase } from "../application/use-cases/LogoutUseCase.js";
+import { ChangePasswordUseCase } from "../application/use-cases/ChangePasswordUseCase.js";
+import { AdminResetPasswordUseCase } from "../application/use-cases/AdminResetPasswordUseCase.js";
 import { GetMeUseCase } from "../application/use-cases/GetMeUseCase.js";
 import { GetUsersUseCase } from "../application/use-cases/GetUsersUseCase.js";
 import { CreateUserUseCase } from "../application/use-cases/CreateUserUseCase.js";
@@ -137,6 +140,7 @@ export class Container {
   // Services
   public readonly logger: ILogger = logger;
   public readonly passwordHasher = new PasswordHasher();
+  public readonly passwordGenerator = new TemporaryPasswordGenerator();
   public readonly tokenService = new TokenService();
   public readonly pakasirService = new PakasirService();
   public readonly paymentGateway = new DokuPaymentGateway();
@@ -165,6 +169,20 @@ export class Container {
     this.userRepository,
     this.refreshTokenRepository,
     this.tokenService,
+    this.auditLogger
+  );
+  public readonly changePasswordUseCase = new ChangePasswordUseCase(
+    this.userRepository,
+    this.passwordHasher,
+    this.refreshTokenRepository,
+    this.createSessionUseCase,
+    this.auditLogger
+  );
+  public readonly adminResetPasswordUseCase = new AdminResetPasswordUseCase(
+    this.userRepository,
+    this.passwordHasher,
+    this.refreshTokenRepository,
+    this.passwordGenerator,
     this.auditLogger
   );
   public readonly getMeUseCase = new GetMeUseCase(this.userRepository);
@@ -391,14 +409,16 @@ export class Container {
     this.getMeUseCase,
     this.createSessionUseCase,
     this.refreshSessionUseCase,
-    this.logoutUseCase
+    this.logoutUseCase,
+    this.changePasswordUseCase
   );
   public readonly userController = new UserController(
     this.getUsersUseCase,
     this.createUserUseCase,
     this.updateUserUseCase,
     this.deleteUserUseCase,
-    this.auditLogger
+    this.auditLogger,
+    this.adminResetPasswordUseCase
   );
   public readonly categoryController = new CategoryController(
     this.createCategoryUseCase,

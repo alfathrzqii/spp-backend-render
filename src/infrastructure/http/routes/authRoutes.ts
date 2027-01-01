@@ -2,7 +2,7 @@ import { Router } from "express";
 import type { AuthMiddlewares } from "../middlewares/authMiddleware.js";
 import { authRateLimiter, refreshRateLimiter } from "../middlewares/rateLimiter.js";
 import { validateRequest } from "../middlewares/validateRequest.js";
-import { loginSchema } from "../schemas/authSchema.js";
+import { changePasswordSchema, loginSchema } from "../schemas/authSchema.js";
 import type { AuthController } from "../controllers/AuthController.js";
 
 export function createAuthRoutes(
@@ -23,6 +23,13 @@ export function createAuthRoutes(
   router.post("/logout", (req, res, next) => authController.logout(req, res, next));
   router.post("/logout-all", authMiddleware, (req, res, next) =>
     authController.logoutAll(req, res, next)
+  );
+  router.post(
+    "/change-password",
+    authRateLimiter,
+    authMiddleware,
+    validateRequest(changePasswordSchema),
+    (req, res, next) => authController.changePassword(req, res, next)
   );
   router.get("/me", authMiddleware, (req, res, next) => authController.getMe(req, res, next));
 

@@ -4,6 +4,8 @@ import type { GetMeUseCase } from "../../../application/use-cases/GetMeUseCase.j
 import type { CreateSessionUseCase } from "../../../application/use-cases/CreateSessionUseCase.js";
 import type { RefreshSessionUseCase } from "../../../application/use-cases/RefreshSessionUseCase.js";
 import type { LogoutUseCase } from "../../../application/use-cases/LogoutUseCase.js";
+import type { ChangePasswordUseCase } from "../../../application/use-cases/ChangePasswordUseCase.js";
+import { UnauthorizedError } from "../../../domain/errors/AppError.js";
 import {
   ACCESS_TOKEN_COOKIE_NAME,
   REFRESH_TOKEN_COOKIE_NAME,
@@ -20,7 +22,8 @@ export class AuthController {
     private getMeUseCase: GetMeUseCase,
     private createSessionUseCase: CreateSessionUseCase,
     private refreshSessionUseCase: RefreshSessionUseCase,
-    private logoutUseCase: LogoutUseCase
+    private logoutUseCase: LogoutUseCase,
+    private changePasswordUseCase?: ChangePasswordUseCase
   ) {}
 
   async login(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -163,6 +166,49 @@ export class AuthController {
       res.status(200).json({
         success: true,
         message: "Berhasil keluar dari seluruh perangkat",
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async changePassword(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user?.id || !this.changePasswordUseCase) {
+        throw new UnauthorizedError("Sesi pengguna tidak valid");
+      }
+
+      const { currentPassword, newPassword } = req.body;
+      const result = await this.changePasswordUseCase.execute({
+        userId: req.user.id,
+        currentPassword,
+        newPassword,
+        metadata: {
+          ipAddress: extractClientIp(req),
+          userAgent: req.get("user-agent") ?? null,
+        },
+      });
+
+      res.cookie(ACCESS_TOKEN_COOKIE_NAME, result.session.accessToken, getAuthCookieOptions(req));
+      res.cookie(
+        REFRESH_TOKEN_COOKIE_NAME,
+        result.session.refreshToken,
+        getRefreshCookieOptions(req, result.session.refreshExpiresAt)
+      );
+
+      res.status(200).json({
+        success: true,
+        message: "Kata sandi berhasil diperbarui",
+        data: {
+          id: result.user.id,
+          name: result.user.name,
+          email: result.user.email,
+          phoneNumber: result.user.phoneNumber,
+          role: result.user.role,
+          schoolUnitId: result.user.schoolUnitId,
+          className: result.user.className,
+          mustChangePassword: result.user.mustChangePassword,
+        },
       });
     } catch (error) {
       next(error);
