@@ -15,6 +15,7 @@ npm-debug.log*
 dist/
 build/
 coverage/
+.vitest/
 
 # IDE / Editor
 .idea/

@@ -15,16 +15,20 @@ permissions:
 
 jobs:
   build-and-unit-test:
-    name: Validate, Build & Unit Tests
+    name: Validate, Build & Unit Tests (Node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [22, 26]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
+      - name: Setup Node.js ${{ matrix.node-version }}
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ${{ matrix.node-version }}
           cache: npm
 
       - name: Install dependencies
@@ -45,7 +49,7 @@ jobs:
         run: npm test
 
   postgres-integration:
-    name: PostgreSQL 17 Migration & Integration Tests
+    name: PostgreSQL 17 Migration, Dist Smoke & Integration Tests
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -65,10 +69,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
+      - name: Setup Node.js 26
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
 
       - name: Install dependencies
@@ -77,18 +81,21 @@ jobs:
       - name: Generate Prisma Client
         run: npx prisma generate
 
+      - name: Type-check & Build
+        run: npm run build
+
       - name: Apply Prisma migrations to fresh PostgreSQL 17
         env:
           DATABASE_URL: postgresql://spp_ci:spp_ci_password@127.0.0.1:5432/spp_ci_db?schema=public
         run: npx prisma migrate deploy
 
+      - name: Run compiled dist/ boot smoke test
+        env:
+          DATABASE_URL: postgresql://spp_ci:spp_ci_password@127.0.0.1:5432/spp_ci_db?schema=public
+        run: npm run test:smoke
+
       - name: Run PostgreSQL repository integration tests
         env:
           DATABASE_URL: postgresql://spp_ci:spp_ci_password@127.0.0.1:5432/spp_ci_db?schema=public
           INTEGRATION_DATABASE_URL: postgresql://spp_ci:spp_ci_password@127.0.0.1:5432/spp_ci_db?schema=public
-        run: |
-          if grep -q '"test:integration"' package.json; then
-            npm run test:integration
-          else
-            echo "No test:integration script configured yet; migration verification passed."
-          fi
+        run: npm run test:integration
