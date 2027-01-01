@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { authMiddleware } from "../middlewares/authMiddleware.js";
+import type { AuthMiddlewares } from "../middlewares/authMiddleware.js";
 import { roleMiddleware } from "../middlewares/roleMiddleware.js";
 import {
   createFulldayTariffSchema,
@@ -8,7 +8,10 @@ import {
 import { validateRequest } from "../middlewares/validateRequest.js";
 import type { FulldayTariffController } from "../controllers/FulldayTariffController.js";
 
-export function createFulldayTariffRoutes(controller: FulldayTariffController): Router {
+export function createFulldayTariffRoutes(
+  controller: FulldayTariffController,
+  { authMiddleware }: AuthMiddlewares
+): Router {
   const router = Router();
 
   router.post(

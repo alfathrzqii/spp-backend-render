@@ -107,6 +107,7 @@ import { FulldayTariffController } from "../infrastructure/http/controllers/Full
 import { ReRegistrationTariffController } from "../infrastructure/http/controllers/ReRegistrationTariffController.js";
 import { SdExtracurricularController } from "../infrastructure/http/controllers/SdExtracurricularController.js";
 import { SppTariffController } from "../infrastructure/http/controllers/SppTariffController.js";
+import { createAuthMiddlewares } from "../infrastructure/http/middlewares/authMiddleware.js";
 
 export class Container {
   // Repositories
@@ -334,6 +335,12 @@ export class Container {
   public readonly deleteSppTariffUseCase = new DeleteSppTariffUseCase(
     this.sppTariffRepository,
     this.studentRepository
+  );
+
+  // HTTP Middlewares
+  public readonly authMiddlewares = createAuthMiddlewares(
+    this.tokenService,
+    this.userRepository
   );
 
   // Controllers

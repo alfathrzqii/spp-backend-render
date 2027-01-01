@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { authMiddleware, optionalAuthMiddleware } from "../middlewares/authMiddleware.js";
+import type { AuthMiddlewares } from "../middlewares/authMiddleware.js";
 import { publicLookupRateLimiter } from "../middlewares/rateLimiter.js";
 import { roleMiddleware } from "../middlewares/roleMiddleware.js";
 import { validateRequest } from "../middlewares/validateRequest.js";
@@ -14,7 +14,8 @@ import type { PakasirController } from "../controllers/PakasirController.js";
 
 export function createInvoiceRoutes(
   invoiceController: InvoiceController,
-  pakasirController: PakasirController
+  pakasirController: PakasirController,
+  { authMiddleware, optionalAuthMiddleware }: AuthMiddlewares
 ): Router {
   const router = Router();
 
