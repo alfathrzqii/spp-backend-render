@@ -108,6 +108,12 @@ export const authRateLimiter = createRateLimiter({
   message: "Terlalu banyak percobaan login. Silakan coba lagi dalam 15 menit.",
 });
 
+export const refreshRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000, // 15 menit
+  max: 60, // Maksimal 60 kali refresh per IP per 15 menit
+  message: "Terlalu banyak permintaan pembaruan sesi. Silakan coba lagi beberapa saat lagi.",
+});
+
 export const publicLookupRateLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000, // 15 menit
   max: 60, // Maksimal 60 pengecekan tagihan publik per IP per 15 menit

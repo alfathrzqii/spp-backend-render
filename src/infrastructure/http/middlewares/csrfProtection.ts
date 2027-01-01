@@ -42,8 +42,8 @@ export function csrfProtection(
     return next();
   }
 
-  // Hanya proteksi request yang membawa cookie sesi autentikasi
-  if (!req.cookies?.token) {
+  // Hanya proteksi request yang membawa cookie sesi autentikasi (access atau refresh token)
+  if (!req.cookies?.token && !req.cookies?.refresh_token) {
     return next();
   }
 

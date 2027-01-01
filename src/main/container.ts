@@ -12,6 +12,7 @@ import { PrismaReRegistrationTariffRepository } from "../infrastructure/database
 import { PrismaSdExtracurricularRepository } from "../infrastructure/database/PrismaSdExtracurricularRepository.js";
 import { PrismaSchoolUnitRepository } from "../infrastructure/database/PrismaSchoolUnitRepository.js";
 import { PrismaPaymentOrderRepository } from "../infrastructure/database/PrismaPaymentOrderRepository.js";
+import { PrismaRefreshTokenRepository } from "../infrastructure/database/PrismaRefreshTokenRepository.js";
 
 // Services (Infrastructure)
 import { PasswordHasher } from "../infrastructure/services/PasswordHasher.js";
@@ -25,6 +26,9 @@ import type { IAuditLogger } from "../application/ports/IAuditLogger.js";
 
 // Use Cases
 import { LoginUseCase } from "../application/use-cases/LoginUseCase.js";
+import { CreateSessionUseCase } from "../application/use-cases/CreateSessionUseCase.js";
+import { RefreshSessionUseCase } from "../application/use-cases/RefreshSessionUseCase.js";
+import { LogoutUseCase } from "../application/use-cases/LogoutUseCase.js";
 import { GetMeUseCase } from "../application/use-cases/GetMeUseCase.js";
 import { GetUsersUseCase } from "../application/use-cases/GetUsersUseCase.js";
 import { CreateUserUseCase } from "../application/use-cases/CreateUserUseCase.js";
@@ -128,6 +132,7 @@ export class Container {
   public readonly sdExtracurricularRepository = new PrismaSdExtracurricularRepository();
   public readonly schoolUnitRepository = new PrismaSchoolUnitRepository();
   public readonly paymentOrderRepository = new PrismaPaymentOrderRepository();
+  public readonly refreshTokenRepository = new PrismaRefreshTokenRepository();
 
   // Services
   public readonly logger: ILogger = logger;
@@ -141,12 +146,39 @@ export class Container {
   );
 
   // Use Cases
-  public readonly loginUseCase = new LoginUseCase(this.userRepository, this.passwordHasher);
+  public readonly loginUseCase = new LoginUseCase(
+    this.userRepository,
+    this.passwordHasher,
+    this.auditLogger
+  );
+  public readonly createSessionUseCase = new CreateSessionUseCase(
+    this.tokenService,
+    this.refreshTokenRepository
+  );
+  public readonly refreshSessionUseCase = new RefreshSessionUseCase(
+    this.userRepository,
+    this.refreshTokenRepository,
+    this.tokenService,
+    this.auditLogger
+  );
+  public readonly logoutUseCase = new LogoutUseCase(
+    this.userRepository,
+    this.refreshTokenRepository,
+    this.tokenService,
+    this.auditLogger
+  );
   public readonly getMeUseCase = new GetMeUseCase(this.userRepository);
   public readonly getUsersUseCase = new GetUsersUseCase(this.userRepository);
   public readonly createUserUseCase = new CreateUserUseCase(this.userRepository, this.passwordHasher);
-  public readonly updateUserUseCase = new UpdateUserUseCase(this.userRepository, this.passwordHasher);
-  public readonly deleteUserUseCase = new DeleteUserUseCase(this.userRepository);
+  public readonly updateUserUseCase = new UpdateUserUseCase(
+    this.userRepository,
+    this.passwordHasher,
+    this.refreshTokenRepository
+  );
+  public readonly deleteUserUseCase = new DeleteUserUseCase(
+    this.userRepository,
+    this.refreshTokenRepository
+  );
 
   public readonly createCategoryUseCase = new CreateCategoryUseCase(this.categoryRepository);
   public readonly getCategoriesUseCase = new GetCategoriesUseCase(this.categoryRepository);
@@ -357,7 +389,9 @@ export class Container {
   public readonly authController = new AuthController(
     this.loginUseCase,
     this.getMeUseCase,
-    this.tokenService
+    this.createSessionUseCase,
+    this.refreshSessionUseCase,
+    this.logoutUseCase
   );
   public readonly userController = new UserController(
     this.getUsersUseCase,
