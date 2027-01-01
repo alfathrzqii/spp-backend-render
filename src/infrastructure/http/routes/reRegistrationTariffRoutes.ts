@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { authMiddleware } from "../middlewares/authMiddleware.js";
+import type { AuthMiddlewares } from "../middlewares/authMiddleware.js";
 import { roleMiddleware } from "../middlewares/roleMiddleware.js";
 import {
   reRegistrationTariffSchema,
@@ -9,7 +9,8 @@ import { validateRequest } from "../middlewares/validateRequest.js";
 import type { ReRegistrationTariffController } from "../controllers/ReRegistrationTariffController.js";
 
 export function createReRegistrationTariffRoutes(
-  controller: ReRegistrationTariffController
+  controller: ReRegistrationTariffController,
+  { authMiddleware }: AuthMiddlewares
 ): Router {
   const router = Router();
 

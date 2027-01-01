@@ -6,7 +6,7 @@ import { csrfProtection } from "../infrastructure/http/middlewares/csrfProtectio
 import cookieParser from "cookie-parser";
 import httpLogger from "../infrastructure/http/middlewares/httpLogger.js";
 import { mountApiRoutes } from "./mountRoutes.js";
-import healthRoutes from "../infrastructure/http/routes/healthRoutes.js";
+import { createHealthRoutes } from "../infrastructure/http/routes/healthRoutes.js";
 
 import { errorHandler } from "../infrastructure/http/middlewares/errorHandler.js";
 import { captureRawBody } from "../infrastructure/http/middlewares/rawBodyCapture.js";
@@ -33,6 +33,7 @@ app.use(csrfProtection);
 app.use("/api/payments", createPaymentGatewayRoutes(container.paymentGatewayController));
 
 // Routes
+const healthRoutes = createHealthRoutes(container.healthCheckController);
 app.use("/health", healthRoutes);
 app.use("/api/health", healthRoutes);
 mountApiRoutes(app);

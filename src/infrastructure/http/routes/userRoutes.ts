@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { authMiddleware } from "../middlewares/authMiddleware.js";
+import type { AuthMiddlewares } from "../middlewares/authMiddleware.js";
 import { roleMiddleware } from "../middlewares/roleMiddleware.js";
 import { validateRequest } from "../middlewares/validateRequest.js";
 import {
@@ -9,7 +9,10 @@ import {
 } from "../schemas/userSchema.js";
 import type { UserController } from "../controllers/UserController.js";
 
-export function createUserRoutes(userController: UserController): Router {
+export function createUserRoutes(
+  userController: UserController,
+  { authMiddleware }: AuthMiddlewares
+): Router {
   const router = Router();
 
   // Rute Pengelolaan Pengguna (Hanya SUPER_ADMIN)

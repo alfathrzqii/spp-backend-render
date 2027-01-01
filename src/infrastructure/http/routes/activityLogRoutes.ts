@@ -1,9 +1,12 @@
 import { Router } from "express";
-import { authMiddleware } from "../middlewares/authMiddleware.js";
+import type { AuthMiddlewares } from "../middlewares/authMiddleware.js";
 import { roleMiddleware } from "../middlewares/roleMiddleware.js";
 import type { ActivityLogController } from "../controllers/ActivityLogController.js";
 
-export function createActivityLogRoutes(controller: ActivityLogController): Router {
+export function createActivityLogRoutes(
+  controller: ActivityLogController,
+  { authMiddleware }: AuthMiddlewares
+): Router {
   const router = Router();
 
   router.get(

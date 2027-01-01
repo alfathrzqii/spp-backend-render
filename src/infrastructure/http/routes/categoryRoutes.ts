@@ -1,11 +1,14 @@
 import { Router } from "express";
-import { authMiddleware } from "../middlewares/authMiddleware.js";
+import type { AuthMiddlewares } from "../middlewares/authMiddleware.js";
 import { roleMiddleware } from "../middlewares/roleMiddleware.js";
 import { validateRequest } from "../middlewares/validateRequest.js";
 import { categorySchema } from "../schemas/categorySchema.js";
 import type { CategoryController } from "../controllers/CategoryController.js";
 
-export function createCategoryRoutes(categoryController: CategoryController): Router {
+export function createCategoryRoutes(
+  categoryController: CategoryController,
+  { authMiddleware }: AuthMiddlewares
+): Router {
   const router = Router();
 
   router.post(

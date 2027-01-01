@@ -1,11 +1,14 @@
 import { Router } from "express";
-import { authMiddleware } from "../middlewares/authMiddleware.js";
+import type { AuthMiddlewares } from "../middlewares/authMiddleware.js";
 import { roleMiddleware } from "../middlewares/roleMiddleware.js";
 import { validateRequest } from "../middlewares/validateRequest.js";
 import { sppTariffSchema, updateSppTariffSchema } from "../schemas/sppTariffSchema.js";
 import type { SppTariffController } from "../controllers/SppTariffController.js";
 
-export function createSppTariffRoutes(sppTariffController: SppTariffController): Router {
+export function createSppTariffRoutes(
+  sppTariffController: SppTariffController,
+  { authMiddleware }: AuthMiddlewares
+): Router {
   const router = Router();
 
   router.post(

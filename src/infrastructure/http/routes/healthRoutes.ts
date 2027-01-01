@@ -1,11 +1,8 @@
 import { Router } from "express";
-import { HealthCheckController } from "../controllers/HealthCheckController.js";
-import { PrismaHealthIndicator } from "../../services/PrismaHealthIndicator.js";
+import type { HealthCheckController } from "../controllers/HealthCheckController.js";
 
-const router = Router();
-const prismaHealthIndicator = new PrismaHealthIndicator();
-const healthCheckController = new HealthCheckController(prismaHealthIndicator);
-
-router.get("/", (req, res, next) => healthCheckController.check(req, res, next));
-
-export default router;
+export function createHealthRoutes(healthCheckController: HealthCheckController): Router {
+  const router = Router();
+  router.get("/", (req, res, next) => healthCheckController.check(req, res, next));
+  return router;
+}

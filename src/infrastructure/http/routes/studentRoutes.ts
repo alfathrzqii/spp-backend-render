@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { authMiddleware } from "../middlewares/authMiddleware.js";
+import type { AuthMiddlewares } from "../middlewares/authMiddleware.js";
 import { roleMiddleware } from "../middlewares/roleMiddleware.js";
 import { validateRequest } from "../middlewares/validateRequest.js";
 import {
@@ -10,7 +10,10 @@ import {
 } from "../schemas/studentSchema.js";
 import type { StudentController } from "../controllers/StudentController.js";
 
-export function createStudentRoutes(studentController: StudentController): Router {
+export function createStudentRoutes(
+  studentController: StudentController,
+  { authMiddleware }: AuthMiddlewares
+): Router {
   const router = Router();
 
   router.post(

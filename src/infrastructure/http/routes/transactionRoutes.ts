@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { authMiddleware } from "../middlewares/authMiddleware.js";
+import type { AuthMiddlewares } from "../middlewares/authMiddleware.js";
 import { roleMiddleware } from "../middlewares/roleMiddleware.js";
 import { validateRequest } from "../middlewares/validateRequest.js";
 import {
@@ -9,7 +9,8 @@ import {
 import type { TransactionController } from "../controllers/TransactionController.js";
 
 export function createTransactionRoutes(
-  transactionController: TransactionController
+  transactionController: TransactionController,
+  { authMiddleware }: AuthMiddlewares
 ): Router {
   const router = Router();
 
