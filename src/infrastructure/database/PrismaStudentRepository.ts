@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import prisma from "./prisma.js";
 import type {
   IStudentRepository,
@@ -103,7 +104,7 @@ export class PrismaStudentRepository implements IStudentRepository {
   }): Promise<
     (Student & { parent: { name: string; email: string; phoneNumber: string | null } })[]
   > {
-    const where: any = {};
+    const where: Prisma.StudentWhereInput = {};
 
     if (filter?.schoolUnitId) {
       where.schoolUnitId = filter.schoolUnitId;
@@ -112,7 +113,7 @@ export class PrismaStudentRepository implements IStudentRepository {
     if (filter?.className) {
       where.className = filter.className;
     } else if (filter?.excludePpdb) {
-      where.className = { not: { equals: "PPDB", mode: "insensitive" } };
+      where.NOT = { className: { equals: "PPDB", mode: "insensitive" } };
     }
 
     if (filter?.discount) {
@@ -209,7 +210,7 @@ export class PrismaStudentRepository implements IStudentRepository {
     parentId?: number | undefined;
     status?: string | undefined;
   }): Promise<StudentWithFullDetailsDTO[]> {
-    const where: any = {};
+    const where: Prisma.StudentWhereInput = {};
 
     if (filter?.schoolUnitId) {
       where.schoolUnitId = filter.schoolUnitId;
@@ -218,7 +219,7 @@ export class PrismaStudentRepository implements IStudentRepository {
     if (filter?.className) {
       where.className = filter.className;
     } else if (filter?.notClassName) {
-      where.className = { not: { equals: filter.notClassName, mode: "insensitive" } };
+      where.NOT = { className: { equals: filter.notClassName, mode: "insensitive" } };
     }
 
     if (filter?.parentId) {
