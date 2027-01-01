@@ -57,6 +57,7 @@ describe('ProcessOfflinePaymentUseCase', () => {
       totalPaid: amountToPay,
       remainingAmount: 0,
       status: InvoiceStatus.PAID,
+      paymentMethod: PaymentMethod.CASH,
       transactionId: 200,
     });
 
@@ -170,8 +171,31 @@ describe('ProcessOfflinePaymentUseCase', () => {
       totalPaid: 200000,
       remainingAmount: 250000,
       status: InvoiceStatus.PENDING,
+      paymentMethod: PaymentMethod.CASH,
       transactionId: 201,
     });
+  });
+
+  it('should normalize legacy tf_manual paymentMethod to TRANSFER inside use case', async () => {
+    mockInvoiceRepository.findByUniqueComposite.mockResolvedValue(null);
+    mockStudentRepository.findById.mockResolvedValue(mockStudent);
+    mockSppTariffRepository.findByUnitAndYear.mockResolvedValue(mockTariff);
+    mockInvoiceRepository.createOfflinePayment.mockResolvedValue({
+      invoice: { id: 102, studentId: 1, month: 8, year: 2026, amount: 450000, status: InvoiceStatus.PAID },
+      transaction: { id: 202, amount: 450000 },
+    } as any);
+
+    const result = await processOfflinePaymentUseCase.execute({
+      ...input,
+      paymentMethod: 'tf_manual',
+    });
+
+    expect(result.paymentMethod).toBe(PaymentMethod.TRANSFER);
+    expect(mockInvoiceRepository.createOfflinePayment).toHaveBeenCalledWith(
+      expect.any(Object),
+      expect.objectContaining({ paymentMethod: PaymentMethod.TRANSFER }),
+      undefined
+    );
   });
 
   it('should throw error if billing period is before enrollment or before July 2026', async () => {

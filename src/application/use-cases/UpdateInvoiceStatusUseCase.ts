@@ -3,11 +3,12 @@ import type { IStudentRepository } from "../../domain/repositories/IStudentRepos
 import type { ISppTariffRepository } from "../../domain/repositories/ISppTariffRepository.js";
 import { InvoiceStatus, PaymentMethod } from "../../domain/enums/index.js";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../../domain/errors/AppError.js";
+import { normalizeOfflinePaymentMethod } from "../../domain/services/PaymentMethodHelper.js";
 
 export interface UpdateInvoiceStatusInput {
   invoiceId: number;
   status: InvoiceStatus;
-  paymentMethod?: PaymentMethod | undefined;
+  paymentMethod?: PaymentMethod | string | undefined;
   recordedById?: number | null | undefined;
   user: {
     id: number;
@@ -54,7 +55,7 @@ export class UpdateInvoiceStatusUseCase {
       throw new ForbiddenError("Akses ditolak: Anda tidak memiliki otoritas untuk mengubah status tagihan");
     }
 
-    const chosenMethod = paymentMethod === PaymentMethod.TRANSFER ? PaymentMethod.TRANSFER : PaymentMethod.CASH;
+    const chosenMethod = normalizeOfflinePaymentMethod(paymentMethod);
 
     let categoryName = "SPP";
     if (invoice.invoiceType === "UANG_PENGEMBANGAN") categoryName = "Uang Pengembangan";

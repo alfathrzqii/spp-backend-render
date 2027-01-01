@@ -26,11 +26,6 @@ export class InvoiceController {
       const user = req.user!;
       const { studentNumber, month, year, invoiceType, paymentAmount, paymentMethod } = req.body;
 
-      let method: "CASH" | "TRANSFER" = "CASH";
-      if (paymentMethod && (paymentMethod.toUpperCase() === "TRANSFER" || paymentMethod.toLowerCase() === "tf_manual")) {
-        method = "TRANSFER";
-      }
-
       const result = await this.processOfflinePaymentUseCase.execute({
         studentNumber,
         month: Number(month),
@@ -39,19 +34,19 @@ export class InvoiceController {
         user,
         invoiceType: invoiceType as any,
         paymentAmount: paymentAmount !== undefined ? Number(paymentAmount) : undefined,
-        paymentMethod: method as any,
+        paymentMethod,
       });
 
       await this.auditLogger?.log({
         userId: user.id,
         action: "PAY_OFFLINE",
-        description: `Memproses pembayaran ${method} (${invoiceType}) untuk NIS ${studentNumber} periode ${month}/${year} sebesar Rp ${result.amountPaid}`,
+        description: `Memproses pembayaran ${result.paymentMethod} (${invoiceType}) untuk NIS ${studentNumber} periode ${month}/${year} sebesar Rp ${result.amountPaid}`,
         ipAddress: extractClientIp(req),
       });
 
       res.status(200).json({
         success: true,
-        message: method === "TRANSFER"
+        message: result.paymentMethod === "TRANSFER"
           ? "Pembayaran SPP via transfer bank manual berhasil diproses"
           : "Pembayaran tunai SPP offline berhasil diproses",
         data: result,
@@ -162,15 +157,10 @@ export class InvoiceController {
       const { status, paymentMethod } = req.body;
       const invoiceId = Number.parseInt(id, 10);
 
-      let method: any = "CASH";
-      if (paymentMethod && (paymentMethod.toUpperCase() === "TRANSFER" || paymentMethod.toLowerCase() === "tf_manual")) {
-        method = "TRANSFER";
-      }
-
       const updatedInvoice = await this.updateInvoiceStatusUseCase.execute({
         invoiceId,
         status,
-        paymentMethod: method,
+        paymentMethod,
         recordedById: user.id,
         user: {
           id: user.id,
@@ -182,7 +172,7 @@ export class InvoiceController {
       await this.auditLogger?.log({
         userId: user.id,
         action: "UPDATE_INVOICE_STATUS",
-        description: `Mengubah status tagihan #${invoiceId} menjadi ${status} (${method})`,
+        description: `Mengubah status tagihan #${invoiceId} menjadi ${status} (${paymentMethod || "CASH"})`,
         ipAddress: extractClientIp(req),
       });
 
