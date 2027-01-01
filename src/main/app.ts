@@ -4,6 +4,7 @@ import helmet from "helmet";
 import { corsOptions } from "../infrastructure/http/middlewares/corsConfig.js";
 import { csrfProtection } from "../infrastructure/http/middlewares/csrfProtection.js";
 import cookieParser from "cookie-parser";
+import { requestContextMiddleware } from "../infrastructure/http/middlewares/requestContext.js";
 import httpLogger from "../infrastructure/http/middlewares/httpLogger.js";
 import { mountApiRoutes } from "./mountRoutes.js";
 import { createHealthRoutes } from "../infrastructure/http/routes/healthRoutes.js";
@@ -17,6 +18,7 @@ const app = express();
 
 app.set("trust proxy", 1);
 
+app.use(requestContextMiddleware);
 app.use(
   helmet({
     crossOriginResourcePolicy: { policy: "cross-origin" },

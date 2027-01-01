@@ -50,9 +50,11 @@ export function getCorsOptions(): CorsOptions {
       "Content-Type",
       "Authorization",
       "X-Requested-With",
+      "X-Request-Id",
       "Accept",
       "Origin",
     ],
+    exposedHeaders: ["X-Request-Id"],
   };
 }
 

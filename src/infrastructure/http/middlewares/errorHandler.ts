@@ -9,6 +9,8 @@ import {
   ServiceUnavailableError,
 } from "../../../domain/errors/AppError.js";
 import { logger } from "../../services/WinstonLogger.js";
+import { getRequestId } from "../../services/RequestContext.js";
+import { notifyCriticalError } from "../../services/AlertNotifier.js";
 
 function mapPrismaError(err: any): { statusCode: number; message: string } | null {
   if (!err || typeof err !== "object") {
@@ -62,12 +64,13 @@ function mapPrismaError(err: any): { statusCode: number; message: string } | nul
 
 export function errorHandler(
   err: any,
-  _req: Request,
+  req: Request,
   res: Response,
   _next: NextFunction
 ): void {
   let statusCode = 500;
   let message = err?.message || "Terjadi kesalahan internal pada server";
+  const requestId = req?.requestId || getRequestId();
 
   if (err instanceof BadRequestError) {
     statusCode = 400;
@@ -95,15 +98,34 @@ export function errorHandler(
   }
 
   if (statusCode >= 500) {
-    logger.error(err?.message || "Unhandled internal error", err?.stack);
+    logger.error(err?.message || "Unhandled internal error", err?.stack, {
+      requestId,
+      method: req?.method,
+      path: req?.originalUrl || req?.url,
+      userId: req?.user?.id ?? null,
+      statusCode,
+    });
+    notifyCriticalError({
+      title: "Unhandled Server Error (500)",
+      message: err?.message || "Unhandled internal error",
+      requestId,
+      method: req?.method,
+      path: req?.originalUrl || req?.url,
+      statusCode,
+    });
     if (process.env["NODE_ENV"] === "production") {
       message = "Terjadi kesalahan internal pada server";
     }
   }
 
-  res.status(statusCode).json({
+  const body: { success: false; message: string; requestId?: string } = {
     success: false,
     message,
-  });
+  };
+  if (statusCode >= 500 && requestId) {
+    body.requestId = requestId;
+  }
+
+  res.status(statusCode).json(body);
 }
 

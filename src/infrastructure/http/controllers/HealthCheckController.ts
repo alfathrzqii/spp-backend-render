@@ -4,19 +4,22 @@ import type { IDatabaseHealthIndicator } from "../../../application/ports/IDatab
 export class HealthCheckController {
   constructor(private dbHealthIndicator: IDatabaseHealthIndicator) {}
 
-  async check(req: Request, res: Response, next: NextFunction): Promise<void> {
+  async check(_req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const isDbHealthy = await this.dbHealthIndicator.isHealthy();
+      const dbResult = this.dbHealthIndicator.checkHealth
+        ? await this.dbHealthIndicator.checkHealth()
+        : { healthy: await this.dbHealthIndicator.isHealthy(), latencyMs: 0 };
 
-      const status = isDbHealthy ? "ok" : "error";
-      const statusCode = isDbHealthy ? 200 : 503;
+      const status = dbResult.healthy ? "ok" : "error";
+      const statusCode = dbResult.healthy ? 200 : 503;
 
       res.status(statusCode).json({
         status,
         timestamp: new Date().toISOString(),
         uptime: process.uptime(),
         checks: {
-          database: isDbHealthy ? "up" : "down",
+          database: dbResult.healthy ? "up" : "down",
+          databaseLatencyMs: dbResult.latencyMs,
         },
       });
     } catch (error) {
