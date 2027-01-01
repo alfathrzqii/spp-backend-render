@@ -107,6 +107,8 @@ import { FulldayTariffController } from "../infrastructure/http/controllers/Full
 import { ReRegistrationTariffController } from "../infrastructure/http/controllers/ReRegistrationTariffController.js";
 import { SdExtracurricularController } from "../infrastructure/http/controllers/SdExtracurricularController.js";
 import { SppTariffController } from "../infrastructure/http/controllers/SppTariffController.js";
+import { HealthCheckController } from "../infrastructure/http/controllers/HealthCheckController.js";
+import { PrismaHealthIndicator } from "../infrastructure/services/PrismaHealthIndicator.js";
 import { createAuthMiddlewares } from "../infrastructure/http/middlewares/authMiddleware.js";
 
 export class Container {
@@ -337,11 +339,13 @@ export class Container {
     this.studentRepository
   );
 
-  // HTTP Middlewares
+  // HTTP Middlewares & Health Check
   public readonly authMiddlewares = createAuthMiddlewares(
     this.tokenService,
     this.userRepository
   );
+  public readonly healthIndicator = new PrismaHealthIndicator();
+  public readonly healthCheckController = new HealthCheckController(this.healthIndicator);
 
   // Controllers
   public readonly authController = new AuthController(
