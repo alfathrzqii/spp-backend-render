@@ -10,11 +10,13 @@ import { createAuthMiddlewares } from "./middlewares/authMiddleware.js";
 import { errorHandler } from "./middlewares/errorHandler.js";
 import { captureRawBody } from "./middlewares/rawBodyCapture.js";
 import { createAuthRoutes } from "./routes/authRoutes.js";
+import { createUserRoutes } from "./routes/userRoutes.js";
 import { createStudentRoutes } from "./routes/studentRoutes.js";
 import { createInvoiceRoutes } from "./routes/invoiceRoutes.js";
 import { createPaymentGatewayRoutes } from "./routes/paymentGatewayRoutes.js";
 
 import { AuthController } from "./controllers/AuthController.js";
+import { UserController } from "./controllers/UserController.js";
 import { StudentController } from "./controllers/StudentController.js";
 import { InvoiceController } from "./controllers/InvoiceController.js";
 import type { PakasirController } from "./controllers/PakasirController.js";
@@ -24,7 +26,14 @@ import { LoginUseCase } from "../../application/use-cases/LoginUseCase.js";
 import { CreateSessionUseCase } from "../../application/use-cases/CreateSessionUseCase.js";
 import { RefreshSessionUseCase } from "../../application/use-cases/RefreshSessionUseCase.js";
 import { LogoutUseCase } from "../../application/use-cases/LogoutUseCase.js";
+import { ChangePasswordUseCase } from "../../application/use-cases/ChangePasswordUseCase.js";
+import { AdminResetPasswordUseCase } from "../../application/use-cases/AdminResetPasswordUseCase.js";
+import { TemporaryPasswordGenerator } from "../services/TemporaryPasswordGenerator.js";
 import { GetMeUseCase } from "../../application/use-cases/GetMeUseCase.js";
+import type { GetUsersUseCase } from "../../application/use-cases/GetUsersUseCase.js";
+import type { CreateUserUseCase } from "../../application/use-cases/CreateUserUseCase.js";
+import type { UpdateUserUseCase } from "../../application/use-cases/UpdateUserUseCase.js";
+import type { DeleteUserUseCase } from "../../application/use-cases/DeleteUserUseCase.js";
 import { CreateStudentUseCase } from "../../application/use-cases/CreateStudentUseCase.js";
 import { GetStudentsUseCase } from "../../application/use-cases/GetStudentsUseCase.js";
 import type { UpdateStudentUseCase } from "../../application/use-cases/UpdateStudentUseCase.js";
@@ -154,16 +163,57 @@ describe("HTTP Pipeline Integration Tests (Supertest)", () => {
       );
       return nextVer;
     });
+    userRepo.update.mockImplementation(async (id, data) => {
+      const existing = usersById[id]!;
+      const updated = new User(
+        existing.id,
+        data.name ?? existing.name,
+        data.email ?? existing.email,
+        data.phoneNumber ?? existing.phoneNumber,
+        data.passwordHash ?? existing.password,
+        data.role ?? existing.role,
+        data.schoolUnitId !== undefined ? data.schoolUnitId : existing.schoolUnitId,
+        data.className !== undefined ? data.className : existing.className,
+        data.incrementTokenVersion ? existing.tokenVersion + 1 : existing.tokenVersion,
+        data.mustChangePassword !== undefined ? data.mustChangePassword : existing.mustChangePassword
+      );
+      usersById[id] = updated;
+      return updated;
+    });
     passwordHasher.compare.mockResolvedValue(true);
     passwordHasher.hash.mockResolvedValue("hashed_default");
 
     const auth = createAuthMiddlewares(tokenService, userRepo);
+    const createSessionUseCase = new CreateSessionUseCase(tokenService, refreshTokenRepo);
+    const changePasswordUseCase = new ChangePasswordUseCase(
+      userRepo,
+      passwordHasher,
+      refreshTokenRepo,
+      createSessionUseCase,
+      auditLogger
+    );
+    const adminResetPasswordUseCase = new AdminResetPasswordUseCase(
+      userRepo,
+      passwordHasher,
+      refreshTokenRepo,
+      new TemporaryPasswordGenerator(),
+      auditLogger
+    );
     const authController = new AuthController(
       new LoginUseCase(userRepo, passwordHasher, auditLogger),
       new GetMeUseCase(userRepo),
-      new CreateSessionUseCase(tokenService, refreshTokenRepo),
+      createSessionUseCase,
       new RefreshSessionUseCase(userRepo, refreshTokenRepo, tokenService, auditLogger),
-      new LogoutUseCase(userRepo, refreshTokenRepo, tokenService, auditLogger)
+      new LogoutUseCase(userRepo, refreshTokenRepo, tokenService, auditLogger),
+      changePasswordUseCase
+    );
+    const userController = new UserController(
+      mockDeep<GetUsersUseCase>(),
+      mockDeep<CreateUserUseCase>(),
+      mockDeep<UpdateUserUseCase>(),
+      mockDeep<DeleteUserUseCase>(),
+      auditLogger,
+      adminResetPasswordUseCase
     );
     const studentController = new StudentController(
       new CreateStudentUseCase(studentRepo, userRepo, sppTariffRepo, passwordHasher),
@@ -194,6 +244,7 @@ describe("HTTP Pipeline Integration Tests (Supertest)", () => {
     app.use(express.json({ verify: captureRawBody }));
     app.use(cookieParser());
     app.use("/api/auth", createAuthRoutes(authController, auth));
+    app.use("/api/users", createUserRoutes(userController, auth));
     app.use("/api/students", createStudentRoutes(studentController, auth));
     app.use("/api/invoices", createInvoiceRoutes(invoiceController, pakasirController, auth));
     app.use("/api/payments", createPaymentGatewayRoutes(paymentGatewayController));
@@ -410,5 +461,58 @@ describe("HTTP Pipeline Integration Tests (Supertest)", () => {
 
     expect(res.status).toBe(409);
     expect(res.body.success).toBe(false);
+  });
+
+  it("handles Admin Reset Password (RBAC + mustChangePassword + tokenVersion revocation) and Self-Service Change Password", async () => {
+    const preResetWaliCookie = makeCookieFor(usersById[3]!);
+
+    // 1. UNIT_ADMIN cannot reset passwords
+    const forbiddenRes = await request(app)
+      .post("/api/users/3/reset-password")
+      .set("Cookie", makeCookieFor(usersById[2]!))
+      .send({});
+    expect(forbiddenRes.status).toBe(403);
+
+    // 2. SUPER_ADMIN resets WALI_KELAS password
+    const resetRes = await request(app)
+      .post("/api/users/3/reset-password")
+      .set("Cookie", makeCookieFor(usersById[1]!))
+      .send({});
+    expect(resetRes.status).toBe(200);
+    expect(resetRes.body.data.mustChangePassword).toBe(true);
+    expect(resetRes.body.data.temporaryPassword).toHaveLength(10);
+
+    // 3. Old WALI_KELAS session cookie is immediately invalidated via tokenVersion
+    const staleRes = await request(app).get("/api/auth/me").set("Cookie", preResetWaliCookie);
+    expect(staleRes.status).toBe(401);
+
+    // 4. WALI_KELAS logs in with temporary password -> receives mustChangePassword: true
+    const loginRes = await request(app)
+      .post("/api/auth/login")
+      .send({ identifier: "081003", password: resetRes.body.data.temporaryPassword });
+    expect(loginRes.status).toBe(200);
+    expect(loginRes.body.data.mustChangePassword).toBe(true);
+    const loginCookies = (loginRes.headers["set-cookie"] ?? []) as unknown as string[];
+    const tempAccessCookie = loginCookies.find((c) => c.startsWith("token="))!;
+
+    // 5. WALI_KELAS changes password -> mustChangePassword becomes false & fresh session issued
+    const changeRes = await request(app)
+      .post("/api/auth/change-password")
+      .set("Cookie", tempAccessCookie)
+      .send({
+        currentPassword: resetRes.body.data.temporaryPassword,
+        newPassword: "NewSecurePassword9",
+      });
+    expect(changeRes.status).toBe(200);
+    expect(changeRes.body.data.mustChangePassword).toBe(false);
+
+    const newCookies = (changeRes.headers["set-cookie"] ?? []) as unknown as string[];
+    const freshAccessCookie = newCookies.find((c) => c.startsWith("token="))!;
+
+    // Old pre-change cookie rejected, new cookie accepted
+    expect((await request(app).get("/api/auth/me").set("Cookie", tempAccessCookie)).status).toBe(401);
+    const meFresh = await request(app).get("/api/auth/me").set("Cookie", freshAccessCookie);
+    expect(meFresh.status).toBe(200);
+    expect(meFresh.body.data.mustChangePassword).toBe(false);
   });
 });

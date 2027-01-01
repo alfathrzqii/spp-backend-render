@@ -46,3 +46,26 @@ export const updateUserSchema = z.object({
     className: z.string().trim().max(50).nullable().optional(),
   }),
 });
+
+export const resetPasswordSchema = z.object({
+  params: z.object({
+    id: z.string().regex(/^\d+$/, { message: "ID pengguna harus berupa angka bulat positif" }),
+  }),
+  body: z
+    .object({
+      newPassword: z
+        .union([
+          z
+            .string()
+            .min(8, { message: "Kata sandi baru minimal 8 karakter" })
+            .max(128, { message: "Kata sandi baru maksimal 128 karakter" })
+            .refine((val) => /[A-Za-z]/.test(val) && /[0-9]/.test(val), {
+              message: "Kata sandi baru wajib mengandung kombinasi huruf dan angka",
+            }),
+          z.literal(""),
+        ])
+        .optional()
+        .transform((val) => (val === "" ? undefined : val)),
+    })
+    .optional(),
+});

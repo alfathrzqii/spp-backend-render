@@ -3,6 +3,7 @@ import type { GetUsersUseCase } from "../../../application/use-cases/GetUsersUse
 import type { CreateUserUseCase } from "../../../application/use-cases/CreateUserUseCase.js";
 import type { UpdateUserUseCase } from "../../../application/use-cases/UpdateUserUseCase.js";
 import type { DeleteUserUseCase } from "../../../application/use-cases/DeleteUserUseCase.js";
+import type { AdminResetPasswordUseCase } from "../../../application/use-cases/AdminResetPasswordUseCase.js";
 import type { Role } from "../../../domain/enums/Role.js";
 import type { IAuditLogger } from "../../../application/ports/IAuditLogger.js";
 import { extractClientIp } from "../utils/requestIp.js";
@@ -13,7 +14,8 @@ export class UserController {
     private createUserUseCase: CreateUserUseCase,
     private updateUserUseCase: UpdateUserUseCase,
     private deleteUserUseCase: DeleteUserUseCase,
-    private auditLogger?: IAuditLogger
+    private auditLogger?: IAuditLogger,
+    private adminResetPasswordUseCase?: AdminResetPasswordUseCase
   ) {}
 
   async getAll(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -127,6 +129,37 @@ export class UserController {
       res.status(200).json({
         success: true,
         message: "Akun pengguna berhasil dihapus",
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async resetPassword(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const targetUserId = Number(req.params.id);
+      const adminUserId = req.user!.id;
+      const customPassword =
+        typeof req.body?.newPassword === "string" ? req.body.newPassword : undefined;
+
+      const result = await this.adminResetPasswordUseCase!.execute({
+        targetUserId,
+        adminUserId,
+        customPassword,
+        ipAddress: extractClientIp(req),
+      });
+
+      res.status(200).json({
+        success: true,
+        message: "Kata sandi pengguna berhasil direset. Pengguna wajib mengganti kata sandi saat login berikutnya.",
+        data: {
+          id: result.user.id,
+          name: result.user.name,
+          phoneNumber: result.user.phoneNumber,
+          role: result.user.role,
+          mustChangePassword: result.user.mustChangePassword,
+          temporaryPassword: result.temporaryPassword,
+        },
       });
     } catch (error) {
       next(error);

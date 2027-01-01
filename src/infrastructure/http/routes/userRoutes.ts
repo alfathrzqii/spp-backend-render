@@ -4,6 +4,7 @@ import { roleMiddleware } from "../middlewares/roleMiddleware.js";
 import { validateRequest } from "../middlewares/validateRequest.js";
 import {
   createUserSchema,
+  resetPasswordSchema,
   updateUserSchema,
   userIdParamSchema,
 } from "../schemas/userSchema.js";
@@ -21,6 +22,11 @@ export function createUserRoutes(
   router.get("/", userController.getAll.bind(userController));
   router.post("/", validateRequest(createUserSchema), userController.create.bind(userController));
   router.put("/:id", validateRequest(updateUserSchema), userController.update.bind(userController));
+  router.post(
+    "/:id/reset-password",
+    validateRequest(resetPasswordSchema),
+    userController.resetPassword.bind(userController)
+  );
   router.delete(
     "/:id",
     validateRequest(userIdParamSchema),
