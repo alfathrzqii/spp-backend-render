@@ -1,8 +1,8 @@
 import type { Request, Response, NextFunction } from "express";
-import { CreateSdExtracurricularUseCase } from "../../../application/use-cases/CreateSdExtracurricularUseCase.js";
-import { GetSdExtracurricularsUseCase } from "../../../application/use-cases/GetSdExtracurricularsUseCase.js";
-import { UpdateSdExtracurricularUseCase } from "../../../application/use-cases/UpdateSdExtracurricularUseCase.js";
-import { DeleteSdExtracurricularUseCase } from "../../../application/use-cases/DeleteSdExtracurricularUseCase.js";
+import type { CreateSdExtracurricularUseCase } from "../../../application/use-cases/CreateSdExtracurricularUseCase.js";
+import type { GetSdExtracurricularsUseCase } from "../../../application/use-cases/GetSdExtracurricularsUseCase.js";
+import type { UpdateSdExtracurricularUseCase } from "../../../application/use-cases/UpdateSdExtracurricularUseCase.js";
+import type { DeleteSdExtracurricularUseCase } from "../../../application/use-cases/DeleteSdExtracurricularUseCase.js";
 import { logActivity } from "../../utils/activityLogger.js";
 
 export class SdExtracurricularController {

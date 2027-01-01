@@ -1,8 +1,8 @@
 import type { Request, Response, NextFunction } from "express";
-import { CreateCategoryUseCase } from "../../../application/use-cases/CreateCategoryUseCase.js";
-import { GetCategoriesUseCase } from "../../../application/use-cases/GetCategoriesUseCase.js";
-import { UpdateCategoryUseCase } from "../../../application/use-cases/UpdateCategoryUseCase.js";
-import { DeleteCategoryUseCase } from "../../../application/use-cases/DeleteCategoryUseCase.js";
+import type { CreateCategoryUseCase } from "../../../application/use-cases/CreateCategoryUseCase.js";
+import type { GetCategoriesUseCase } from "../../../application/use-cases/GetCategoriesUseCase.js";
+import type { UpdateCategoryUseCase } from "../../../application/use-cases/UpdateCategoryUseCase.js";
+import type { DeleteCategoryUseCase } from "../../../application/use-cases/DeleteCategoryUseCase.js";
 
 export class CategoryController {
   constructor(
