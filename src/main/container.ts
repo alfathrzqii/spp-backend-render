@@ -30,6 +30,7 @@ import { LoginUseCase } from "../application/use-cases/LoginUseCase.js";
 import { CreateSessionUseCase } from "../application/use-cases/CreateSessionUseCase.js";
 import { RefreshSessionUseCase } from "../application/use-cases/RefreshSessionUseCase.js";
 import { LogoutUseCase } from "../application/use-cases/LogoutUseCase.js";
+import { CleanupExpiredRefreshTokensUseCase } from "../application/use-cases/CleanupExpiredRefreshTokensUseCase.js";
 import { ChangePasswordUseCase } from "../application/use-cases/ChangePasswordUseCase.js";
 import { AdminResetPasswordUseCase } from "../application/use-cases/AdminResetPasswordUseCase.js";
 import { GetMeUseCase } from "../application/use-cases/GetMeUseCase.js";
@@ -171,6 +172,11 @@ export class Container {
     this.tokenService,
     this.auditLogger
   );
+  public readonly cleanupExpiredRefreshTokensUseCase =
+    new CleanupExpiredRefreshTokensUseCase(
+      this.refreshTokenRepository,
+      this.logger
+    );
   public readonly changePasswordUseCase = new ChangePasswordUseCase(
     this.userRepository,
     this.passwordHasher,

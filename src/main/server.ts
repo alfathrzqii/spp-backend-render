@@ -1,10 +1,16 @@
 import "dotenv/config";
 import app from "./app.js";
+import { container } from "./container.js";
 import { disconnectDatabase } from "../infrastructure/database/prisma.js";
 import { logger } from "../infrastructure/services/WinstonLogger.js";
 import { notifyCriticalError } from "../infrastructure/services/AlertNotifier.js";
+import { startRefreshTokenCleanupScheduler } from "../infrastructure/services/RefreshTokenCleanupScheduler.js";
 
 const PORT = process.env["PORT"] || 3000;
+
+const refreshCleanupScheduler = startRefreshTokenCleanupScheduler(
+  container.cleanupExpiredRefreshTokensUseCase
+);
 
 const server = app.listen(PORT, () => {
   logger.info(`Server is running on port ${PORT} [NODE_ENV=${process.env["NODE_ENV"] || "development"}]`);
@@ -17,6 +23,7 @@ async function handleShutdown(signal: string): Promise<void> {
   isShuttingDown = true;
 
   logger.info(`Menerima sinyal ${signal}. Memulai proses graceful shutdown...`);
+  refreshCleanupScheduler.stop();
 
   // Batas toleransi maksimal 10 detik sebelum force exit
   const forceExitTimer = setTimeout(() => {
